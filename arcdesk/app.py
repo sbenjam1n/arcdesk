@@ -166,6 +166,7 @@ class App:
             "mode": self.cfg.mode,
             "following": self.pose.following,
             "fps": round(r.fps, 1) if r else 0,
+            "render_ms": round(r._render_ms, 2) if r and r.paced else None,
             "render_size": list(r.size) if r else None,
             "glasses_display": r.monitor_name if r else None,
             "preview": r.preview if r else self.preview,

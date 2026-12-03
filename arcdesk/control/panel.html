@@ -255,8 +255,10 @@ function drawMap() {
     const [mx, my] = pts[Math.floor(pts.length / 2)];
     // label just beyond the screen, away from the viewer
     const dx = mx - ox, dy = my - oy, dl = Math.hypot(dx, dy) || 1;
+    const label = `${sc.name} · ${sc.width_px}×${sc.height_px}`;
+    const off = 16 + ctx.measureText(label).width / 2 * Math.abs(dx / dl);   // clear the line for angled screens
     ctx.fillStyle = '#8b95a5'; ctx.textAlign = 'center';
-    ctx.fillText(`${sc.name} · ${sc.width_px}×${sc.height_px}`, mx + dx / dl * 22, my + dy / dl * 22 + 4);
+    ctx.fillText(label, mx + dx / dl * off, my + dy / dl * off + 4);
     ctx.textAlign = 'left';
   });
   ctx.fillStyle = '#4cc2ff'; ctx.beginPath(); ctx.arc(ox, oy, 7, 0, 2 * Math.PI); ctx.fill();

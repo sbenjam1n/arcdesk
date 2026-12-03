@@ -67,9 +67,18 @@ static void adlog(NSString *fmt, ...) {
 // ----------------------------------------------------------------------------
 // App / run loop helpers
 
+static id gActivity = nil;
+
 AD_EXPORT void ad_app_init(int accessory) {
     @autoreleasepool {
         [NSApplication sharedApplication];
+        // ArcDesk mostly runs in the background (another app has focus). Opt out of App Nap,
+        // timer coalescing and background throttling, which otherwise cap rendering at ~60 fps
+        // with stutter on the 120 Hz glasses.
+        if (!gActivity && !getenv("ARCDESK_ALLOW_APPNAP"))
+            gActivity = [[NSProcessInfo processInfo]
+                beginActivityWithOptions:(NSActivityUserInitiatedAllowingIdleSystemSleep | NSActivityLatencyCritical)
+                                  reason:@"ArcDesk renders head-tracked displays in real time"];
         if (accessory) {
             [NSApp setActivationPolicy:NSApplicationActivationPolicyAccessory];
         }
@@ -549,7 +558,10 @@ AD_EXPORT void ad_window_overlay(void *nswindow, int ignore_mouse) {
         w.level = NSScreenSaverWindowLevel;
         w.ignoresMouseEvents = ignore_mouse ? YES : NO;
         w.hidesOnDeactivate = NO;
-        if ([w respondsToSelector:@selector(setSharingType:)]) w.sharingType = NSWindowSharingNone;
+        // keep our own rendering out of screen captures (incl. our capture of the virtual
+        // displays); ARCDESK_SHAREABLE=1 allows recording the glasses view for demos/debugging
+        if ([w respondsToSelector:@selector(setSharingType:)] && !getenv("ARCDESK_SHAREABLE"))
+            w.sharingType = NSWindowSharingNone;
     }
 }
 
@@ -662,4 +674,127 @@ AD_EXPORT double ad_vsync_wait(double lead) {
     uint64_t target = next - leadT;
     if (target > now) mach_wait_until(target);
     return ticksToSec(next);
+}
+
+// ---------------------------------------------------------------------------------------------
+// Layer presentation: render into IOSurfaces (via GL framebuffers) and hand them to a CALayer.
+// NSOpenGLContext swaps are throttled to the *main* display's refresh when the glasses are a
+// secondary display (60 Hz laptop panel => ~60 fps with judder on the 120 Hz glasses). Core
+// Animation composites each display at its own rate, so presenting through a layer avoids that.
+#import <QuartzCore/QuartzCore.h>
+
+#define AD_PRESENT_BUFS 3
+typedef struct { IOSurfaceRef surf; GLuint tex, fbo; } ADPresentBuf;
+static ADPresentBuf gPB[AD_PRESENT_BUFS];
+static int gPBCount = 0, gPBW = 0, gPBH = 0, gPBCur = -1, gPBLast = -1;
+static CALayer *gPresentLayer = nil;
+static atomic_uint_fast64_t gPresentBusy = 0;   // times no free buffer was available
+
+static void adPresentFreeBuffers(void) {
+    for (int i = 0; i < gPBCount; i++) {
+        if (gPB[i].fbo) glDeleteFramebuffers(1, &gPB[i].fbo);
+        if (gPB[i].tex) glDeleteTextures(1, &gPB[i].tex);
+        if (gPB[i].surf) CFRelease(gPB[i].surf);
+        memset(&gPB[i], 0, sizeof(gPB[i]));
+    }
+    gPBCount = 0; gPBCur = gPBLast = -1;
+}
+
+static int adPresentAlloc(int w, int h) {
+    CGLContextObj cgl = CGLGetCurrentContext();
+    if (!cgl) return 0;
+    adPresentFreeBuffers();
+    NSDictionary *props = @{
+        (id)kIOSurfaceWidth: @(w), (id)kIOSurfaceHeight: @(h),
+        (id)kIOSurfaceBytesPerElement: @4,
+        (id)kIOSurfacePixelFormat: @((uint32_t)'BGRA'),
+    };
+    for (int i = 0; i < AD_PRESENT_BUFS; i++) {
+        ADPresentBuf *b = &gPB[i];
+        b->surf = IOSurfaceCreate((__bridge CFDictionaryRef)props);
+        if (!b->surf) { adPresentFreeBuffers(); return 0; }
+        glGenTextures(1, &b->tex);
+        glBindTexture(GL_TEXTURE_RECTANGLE, b->tex);
+        CGLError e = CGLTexImageIOSurface2D(cgl, GL_TEXTURE_RECTANGLE, GL_RGBA, w, h, GL_BGRA,
+                                            GL_UNSIGNED_INT_8_8_8_8_REV, b->surf, 0);
+        glBindTexture(GL_TEXTURE_RECTANGLE, 0);
+        if (e != kCGLNoError) { gPBCount = i + 1; adPresentFreeBuffers(); return 0; }
+        glGenFramebuffers(1, &b->fbo);
+        glBindFramebuffer(GL_FRAMEBUFFER, b->fbo);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_RECTANGLE, b->tex, 0);
+        GLenum st = glCheckFramebufferStatus(GL_FRAMEBUFFER);
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        gPBCount = i + 1;
+        if (st != GL_FRAMEBUFFER_COMPLETE) { adPresentFreeBuffers(); return 0; }
+    }
+    gPBW = w; gPBH = h;
+    return 1;
+}
+
+// Attach a presentation layer on top of the window's content (call with the GL context current).
+AD_EXPORT int ad_present_init(void *nswindow, int pixel_w, int pixel_h) {
+    @autoreleasepool {
+        NSWindow *win = (__bridge NSWindow *)nswindow;
+        if (!win) return 0;
+        NSView *v = win.contentView;
+        v.wantsLayer = YES;
+        if (!gPresentLayer) {
+            gPresentLayer = [CALayer layer];
+            gPresentLayer.opaque = YES;
+            gPresentLayer.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
+            gPresentLayer.contentsGravity = kCAGravityResize;
+            gPresentLayer.autoresizingMask = kCALayerWidthSizable | kCALayerHeightSizable;
+            gPresentLayer.affineTransform = CGAffineTransformMakeScale(1, -1);  // GL rows are bottom-up
+            [CATransaction begin];
+            [CATransaction setDisableActions:YES];
+            gPresentLayer.frame = v.layer.bounds;
+            [v.layer addSublayer:gPresentLayer];
+            [CATransaction commit];
+        }
+        gPresentLayer.contentsScale = win.backingScaleFactor;
+        return adPresentAlloc(pixel_w, pixel_h);
+    }
+}
+
+// Pick a buffer the window server is not using, bind its framebuffer; returns the FBO (0 = error).
+AD_EXPORT unsigned ad_present_begin(int pixel_w, int pixel_h) {
+    if (!gPresentLayer) return 0;
+    if ((pixel_w != gPBW || pixel_h != gPBH || gPBCount == 0) && !adPresentAlloc(pixel_w, pixel_h)) return 0;
+    int pick = -1;
+    for (int k = 1; k <= gPBCount; k++) {
+        int i = (gPBLast + k) % gPBCount;
+        if (i != gPBLast && !IOSurfaceIsInUse(gPB[i].surf)) { pick = i; break; }
+    }
+    if (pick < 0) { pick = (gPBLast + 1) % gPBCount; atomic_fetch_add(&gPresentBusy, 1); }
+    gPBCur = pick;
+    glBindFramebuffer(GL_FRAMEBUFFER, gPB[pick].fbo);
+    return gPB[pick].fbo;
+}
+
+// Submit the GL work and show the buffer.
+AD_EXPORT void ad_present_end(void) {
+    if (gPBCur < 0 || !gPresentLayer) return;
+    glFlush();
+    @autoreleasepool {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        gPresentLayer.contents = (__bridge id)gPB[gPBCur].surf;
+        [CATransaction commit];
+    }
+    [CATransaction flush];
+    gPBLast = gPBCur;
+    gPBCur = -1;
+}
+
+AD_EXPORT uint64_t ad_present_busy_count(void) { return atomic_load(&gPresentBusy); }
+
+AD_EXPORT void ad_present_close(void) {
+    adPresentFreeBuffers();
+    if (gPresentLayer) {
+        [CATransaction begin];
+        [CATransaction setDisableActions:YES];
+        [gPresentLayer removeFromSuperlayer];
+        [CATransaction commit];
+        gPresentLayer = nil;
+    }
 }

@@ -15,6 +15,7 @@ import logging
 import math
 import sys
 import time
+from pathlib import Path
 
 from . import __version__
 from . import config as cfgmod
@@ -232,6 +233,10 @@ def cmd_restore(a) -> int:
 
 
 def cmd_init(a) -> int:
+    target = Path(a.config) if a.config else cfgmod.CONFIG_PATH
+    if target.exists() and not a.force:
+        print(f"{target} already exists (use --force to overwrite)", file=sys.stderr)
+        return 1
     cfg = cfgmod.Config()
     if a.preset:
         cfgmod.apply_preset(cfg, a.preset)
@@ -285,6 +290,7 @@ def main(argv=None) -> int:
 
     i = sub.add_parser("init", help="write a default config file")
     i.add_argument("--preset", choices=list(cfgmod.PRESETS))
+    i.add_argument("--force", action="store_true", help="overwrite an existing config")
     i.set_defaults(fn=cmd_init)
 
     a = p.parse_args(argv)

@@ -80,6 +80,7 @@ class Renderer:
         self.flash_until = 0.0
         self.frame_times = []
         self.fps = 0.0
+        self.layer_present = False
         self._last_frame = time.perf_counter()
         self.on_mouse = None
         self.on_key = None
@@ -163,9 +164,25 @@ class Renderer:
 
         glfw.make_context_current(self.window)
         self._setup_pacing(monitor)
+        self._setup_present()
         glfw.set_cursor_pos_callback(self.window, self._mouse)
         glfw.set_key_callback(self.window, self._key)
         self._gl_init()
+
+    def _setup_present(self) -> None:
+        """macOS: present through a Core Animation layer instead of swapping GL buffers.
+        GL swaps are paced by the *main* display, so with a 60 Hz laptop panel as main the
+        120 Hz glasses would only get ~60 uneven frames per second."""
+        self.layer_present = False
+        if sys.platform != "darwin" or self.preview or self.cfg.present == "gl":
+            return
+        from .. import native_mac
+        fbw, fbh = glfw.get_framebuffer_size(self.window)
+        if native_mac.present_init(glfw.get_cocoa_window(self.window), fbw, fbh):
+            self.layer_present = True
+            log.info("presenting through a Core Animation layer")
+        else:
+            log.warning("layer presentation unavailable; using GL buffer swaps")
 
     def _setup_pacing(self, monitor) -> None:
         """macOS: pace with a CVDisplayLink on the glasses (OpenGL vsync there is
@@ -281,6 +298,12 @@ class Renderer:
         """q_view: head orientation relative to the scene reference (body -> scene)."""
         fbw, fbh = glfw.get_framebuffer_size(self.window)
         self.size = (fbw, fbh)
+        if self.layer_present:
+            from .. import native_mac
+            if not native_mac.present_begin(fbw, fbh):
+                log.warning("layer presentation failed; falling back to GL buffer swaps")
+                self.layer_present = False
+                GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, 0)
         GL.glViewport(0, 0, fbw, fbh)
         GL.glClearColor(0.0, 0.0, 0.0, 1.0)
         GL.glClear(GL.GL_COLOR_BUFFER_BIT)
@@ -314,7 +337,11 @@ class Renderer:
             img = np.frombuffer(data, dtype=np.uint8).reshape(fbh, fbw, 4)[::-1]
             write_png(capture_path, img)
 
-        glfw.swap_buffers(self.window)
+        if self.layer_present:
+            from .. import native_mac
+            native_mac.present_end()
+        else:
+            glfw.swap_buffers(self.window)
         now = time.perf_counter()
         if self.paced and getattr(self, "_frame_start", None):
             dt_ms = (now - self._frame_start) * 1000.0
@@ -397,6 +424,10 @@ class Renderer:
         if getattr(self, "paced", False):
             from .. import native_mac
             native_mac.vsync_stop()
+        if getattr(self, "layer_present", False):
+            from .. import native_mac
+            native_mac.present_close()
+            self.layer_present = False
         for sv in self.screens:
             try:
                 sv.source.close()

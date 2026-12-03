@@ -70,6 +70,11 @@ def lib():
     L.ad_display_configure.restype = C.c_int
     L.ad_display_unmirror_many.argtypes = [C.POINTER(C.c_uint32), C.c_int]
     L.ad_display_unmirror_many.restype = C.c_int
+    L.ad_present_init.argtypes = [C.c_void_p, C.c_int, C.c_int]
+    L.ad_present_init.restype = C.c_int
+    L.ad_present_begin.argtypes = [C.c_int, C.c_int]
+    L.ad_present_begin.restype = C.c_uint
+    L.ad_present_busy_count.restype = C.c_uint64
     L.ad_display_mirror.argtypes = [C.c_uint32, C.c_uint32]
     L.ad_display_mirror.restype = C.c_int
     L.ad_display_set_mode.argtypes = [C.c_uint32, C.c_int, C.c_int, C.c_int, C.c_double]
@@ -255,3 +260,25 @@ if __name__ == "__main__":  # quick manual check
     os.environ.setdefault("ARCDESK_NATIVE_DEBUG", "1")
     for d in list_displays():
         print(d)
+
+
+# ------------------------------------------------------------- layer presentation
+def present_init(nswindow, pixel_w: int, pixel_h: int) -> bool:
+    return bool(lib().ad_present_init(nswindow, pixel_w, pixel_h))
+
+
+def present_begin(pixel_w: int, pixel_h: int) -> int:
+    """Bind the next free IOSurface framebuffer; returns its FBO id (0 on failure)."""
+    return int(lib().ad_present_begin(pixel_w, pixel_h))
+
+
+def present_end() -> None:
+    lib().ad_present_end()
+
+
+def present_busy_count() -> int:
+    return int(lib().ad_present_busy_count())
+
+
+def present_close() -> None:
+    lib().ad_present_close()

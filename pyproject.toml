@@ -7,7 +7,6 @@ name = "arcdesk"
 version = "0.1.0"
 description = "Virtual monitors floating in space for display glasses (RayNeo, XREAL) on macOS and Linux"
 readme = "README.md"
-license = { text = "MIT" }
 requires-python = ">=3.9"
 dependencies = [
   "hidapi>=0.14",

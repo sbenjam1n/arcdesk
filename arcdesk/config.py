@@ -60,6 +60,7 @@ class Config:
     predict_ms: float = 16.0              # head-motion look-ahead
     jitter_deg: float = 0.03              # soft dead-zone for micro tremor (0 = off)
     sharpen: float = 0.2                  # text sharpening when the screen is minified
+    present: str = "auto"                 # macOS: auto/layer (Core Animation, full refresh) | gl (buffer swaps)
     stereo: bool = False                  # side-by-side 3D (glasses switched to 3840x1080)
     ipd_mm: float = 63.0
     arrange: str = "auto"                 # virtual displays: auto | above | left | right | below
