@@ -7,15 +7,20 @@ py="${PYTHON:-python3}"
 
 command -v "$py" >/dev/null || { echo "python3 not found (install from python.org or Homebrew)"; exit 1; }
 "$py" -c 'import sys; assert sys.version_info >= (3, 9), "Python 3.9+ required"'
-xcode-select -p >/dev/null 2>&1 || { echo "Installing Xcode Command Line Tools (needed for the native helper)..."; xcode-select --install || true; echo "Re-run this script when that finishes."; exit 1; }
 
 echo "==> virtualenv: $venv"
 [[ -x "$venv/bin/python" ]] || "$py" -m venv "$venv"
 "$venv/bin/python" -m pip install -q --upgrade pip
 "$venv/bin/python" -m pip install -q -e "$repo"
 
-echo "==> native helper"
-bash "$repo/native/macos/build.sh"
+dylib="$repo/arcdesk/_native/libarcdesk_mac.dylib"
+if lipo -info "$dylib" 2>/dev/null | grep -qw "$(uname -m)"; then
+  echo "==> native helper: using the prebuilt $(lipo -archs "$dylib" | tr ' ' '+') library"
+else
+  echo "==> native helper: building"
+  xcode-select -p >/dev/null 2>&1 || { echo "Installing Xcode Command Line Tools (needed to build the native helper)..."; xcode-select --install || true; echo "Re-run this script when that finishes."; exit 1; }
+  bash "$repo/native/macos/build.sh"
+fi
 
 echo "==> command: ~/.local/bin/arcdesk"
 mkdir -p "$HOME/.local/bin"

@@ -31,8 +31,10 @@ echo "==> virtualenv: $venv (with system site-packages, for PyGObject)"
 rules=/etc/udev/rules.d/99-arcdesk-glasses.rules
 if [[ ! -f "$rules" ]]; then
   echo "==> udev rule (needs sudo) so ArcDesk can read the glasses' head tracking"
-  sudo install -m 644 "$repo/scripts/99-arcdesk-glasses.rules" "$rules" && \
-  sudo udevadm control --reload-rules && sudo udevadm trigger || echo "   (skipped; run ArcDesk with sudo or install $rules later)"
+  as_root=sudo; [[ $EUID -eq 0 ]] && as_root=
+  $as_root install -m 644 "$repo/scripts/99-arcdesk-glasses.rules" "$rules" && \
+  { $as_root udevadm control --reload-rules && $as_root udevadm trigger || true; } || \
+  echo "   (skipped; later run: sudo install -m 644 scripts/99-arcdesk-glasses.rules $rules)"
 fi
 
 mkdir -p "$HOME/.local/bin" "$HOME/.local/share/applications"
