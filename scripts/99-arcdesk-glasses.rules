@@ -1,0 +1,8 @@
+# ArcDesk: let the logged-in user read the head-tracking (IMU) interface of
+# display glasses without root. Install to /etc/udev/rules.d/ and replug.
+# RayNeo / TCL (Air 2, 2s, 3s, 3s Pro, 4 Pro ...)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="1bbb", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="1bbb", MODE="0660", TAG+="uaccess"
+# XREAL / Nreal (Air, Air 2, Air 2 Pro, Air 2 Ultra, One)
+SUBSYSTEM=="hidraw", ATTRS{idVendor}=="3318", MODE="0660", TAG+="uaccess"
+SUBSYSTEM=="usb", ATTRS{idVendor}=="3318", MODE="0660", TAG+="uaccess"

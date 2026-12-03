@@ -1,0 +1,32 @@
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "arcdesk"
+version = "0.1.0"
+description = "Virtual monitors floating in space for display glasses (RayNeo, XREAL) on macOS and Linux"
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.9"
+dependencies = [
+  "hidapi>=0.14",
+  "glfw>=2.6",
+  "PyOpenGL>=3.1.6",
+  "numpy>=1.22",
+]
+
+[project.optional-dependencies]
+dev = ["pytest", "pyflakes"]
+
+[project.scripts]
+arcdesk = "arcdesk.__main__:main"
+
+[tool.setuptools.packages.find]
+include = ["arcdesk*"]
+
+[tool.setuptools.package-data]
+arcdesk = ["control/panel.html", "_native/*.dylib"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

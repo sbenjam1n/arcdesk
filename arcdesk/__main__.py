@@ -88,6 +88,94 @@ def cmd_probe(a) -> int:
     return 0
 
 
+def axes_from_poses(up_level, up_down, gyro_pitch_integral=None):
+    """Work out the IMU axis remap from two still poses.
+
+    up_level: mean accelerometer (raw axes) while looking straight ahead.
+    up_down:  mean accelerometer while looking down ~30-60 degrees.
+    Returns (spec, report). spec is an `imu_axes` string such that remapped
+    axes are x right, y up, z towards the face.
+    """
+    import numpy as np
+    a = np.asarray(up_level, float)
+    b = np.asarray(up_down, float)
+    iy = int(np.argmax(np.abs(a)))
+    ey = np.zeros(3)
+    ey[iy] = np.sign(a[iy])
+    d = b - a
+    d[iy] = 0.0
+    iz = int(np.argmax(np.abs(d)))
+    ez = np.zeros(3)
+    ez[iz] = np.sign(d[iz])        # looking down tips gravity towards the face (+z)
+    ex = np.cross(ey, ez)
+    names = "xyz"
+
+    def spec_of(v):
+        i = int(np.argmax(np.abs(v)))
+        return ("-" if v[i] < 0 else "") + names[i]
+
+    spec = ",".join(spec_of(v) for v in (ex, ey, ez))
+    tilt = math.degrees(math.acos(max(-1.0, min(1.0, float(a @ b) / (np.linalg.norm(a) * np.linalg.norm(b))))))
+    report = {"up_axis": spec_of(ey), "towards_face_axis": spec_of(ez), "tilt_deg": round(tilt, 1)}
+    if gyro_pitch_integral is not None:
+        # pitch-down is a negative rotation about +x in the remapped frame
+        gx = float(np.asarray(gyro_pitch_integral) @ ex)
+        report["gyro_pitch_deg"] = round(math.degrees(gx), 1)
+        report["gyro_consistent"] = gx < 0 and abs(abs(math.degrees(gx)) - tilt) < max(10.0, 0.4 * tilt)
+    return spec, report
+
+
+def cmd_calibrate(a) -> int:
+    """Interactive: find how the IMU is mounted (axis signs/order)."""
+    import numpy as np
+    from .devices import create, detect
+    found = detect()
+    if not found:
+        print("No supported glasses found.")
+        return 1
+    cfg = cfgmod.load(a.config)
+    cfg.imu_axes = "x,y,z"
+    samples = []
+    dev = create(found[0][0], samples.append, lambda n, d: None, cfg)
+    dev.start()
+
+    def still_mean(prompt):
+        input(prompt + "  [Enter when ready, then hold still]")
+        samples.clear()
+        time.sleep(2.0)
+        acc = np.array([s.accel for s in samples[-400:]])
+        gyr = np.array([s.gyro for s in samples[-400:]])
+        if len(acc) < 50:
+            raise SystemExit("no IMU data; is the device connected?")
+        if np.linalg.norm(gyr.std(axis=0)) > 0.05:
+            print("  (some motion detected; result may be less accurate)")
+        return acc.mean(axis=0), gyr.mean(axis=0)
+
+    try:
+        level, bias = still_mean("1/2  Put the glasses on and look straight ahead at the horizon.")
+        print("2/2  Now slowly look DOWN at your keyboard (about 45 degrees) and hold.")
+        input("     [Enter to start recording the movement]")
+        samples.clear()
+        time.sleep(3.0)
+        rec = list(samples)
+        down = np.array([s.accel for s in rec[-300:]]).mean(axis=0)
+        integ = sum((np.array(s.gyro) - bias) * s.dt for s in rec)
+    finally:
+        dev.stop()
+    spec, report = axes_from_poses(level, down, integ)
+    print("result:", json.dumps(report))
+    print(f"imu_axes = {spec!r}")
+    if report.get("gyro_consistent") is False:
+        print("WARNING: gyro does not agree with the accelerometer; repeat slowly, or report your model.")
+    if a.save:
+        cfg2 = cfgmod.load(a.config)
+        cfg2.imu_axes = "" if spec == "x,y,z" else spec
+        print("saved to", cfgmod.save(cfg2, a.config))
+    else:
+        print("run again with --save to store it, or put it in the config as \"imu_axes\".")
+    return 0
+
+
 def cmd_displays(a) -> int:
     if sys.platform == "darwin":
         from . import native_mac
@@ -173,6 +261,10 @@ def main(argv=None) -> int:
     pr = sub.add_parser("probe", help="check the glasses")
     pr.add_argument("--seconds", type=float, default=10)
     pr.set_defaults(fn=cmd_probe)
+
+    cal = sub.add_parser("calibrate", help="work out how the IMU is mounted (interactive)")
+    cal.add_argument("--save", action="store_true")
+    cal.set_defaults(fn=cmd_calibrate)
 
     d = sub.add_parser("displays", help="list displays")
     d.set_defaults(fn=cmd_displays)

@@ -245,6 +245,13 @@ AD_EXPORT int ad_display_mirror(uint32_t did, uint32_t master) {
     return CGCompleteDisplayConfiguration(cfg, gConfigScope) == kCGErrorSuccess;
 }
 
+AD_EXPORT int ad_display_unmirror_many(const uint32_t *ids, int n) {
+    CGDisplayConfigRef cfg;
+    if (CGBeginDisplayConfiguration(&cfg) != kCGErrorSuccess) return 0;
+    for (int i = 0; i < n; i++) CGConfigureDisplayMirrorOfDisplay(cfg, ids[i], kCGNullDirectDisplay);
+    return CGCompleteDisplayConfiguration(cfg, gConfigScope) == kCGErrorSuccess;
+}
+
 // Restore the user's saved display configuration (undoes kCGConfigureForAppOnly changes).
 AD_EXPORT void ad_display_restore(void) { CGRestorePermanentDisplayConfiguration(); }
 

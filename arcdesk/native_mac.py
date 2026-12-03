@@ -68,6 +68,8 @@ def lib():
     L.ad_display_list.restype = C.c_int
     L.ad_display_configure.argtypes = [C.POINTER(C.c_uint32), C.POINTER(C.c_int32), C.POINTER(C.c_int32), C.c_int]
     L.ad_display_configure.restype = C.c_int
+    L.ad_display_unmirror_many.argtypes = [C.POINTER(C.c_uint32), C.c_int]
+    L.ad_display_unmirror_many.restype = C.c_int
     L.ad_display_mirror.argtypes = [C.c_uint32, C.c_uint32]
     L.ad_display_mirror.restype = C.c_int
     L.ad_display_set_mode.argtypes = [C.c_uint32, C.c_int, C.c_int, C.c_int, C.c_double]
@@ -114,6 +116,11 @@ def configure_origins(origins: dict) -> bool:
 
 def unmirror(display_id: int) -> bool:
     return bool(lib().ad_display_mirror(display_id, 0))
+
+
+def unmirror_many(ids) -> bool:
+    ids = list(ids)
+    return bool(lib().ad_display_unmirror_many((C.c_uint32 * len(ids))(*ids), len(ids)))
 
 
 def mirror(display_id: int, master: int) -> bool:

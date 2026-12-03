@@ -134,12 +134,15 @@ class MacDisplays:
         join the mirror set ~0.5 s after creation when mirroring is on)."""
         t0 = time.monotonic()
         prev = None
+        ours = {vd.id for vd in self.virtual.values()}
         while True:
             native_mac.lib().ad_pump(0.05)
             cur = self.displays()
-            key = sorted((d["id"], d["mirror_of"], d["x"], d["y"], d["is_main"]) for d in cur)
+            key = sorted((d["id"], d["mirror_of"], d["x"], d["y"], d["w"], d["is_main"]) for d in cur)
             waited = time.monotonic() - t0
-            if key == prev and waited >= min_wait:
+            # new virtual displays start out 1x1 before their mode is applied
+            ready = all(any(d["id"] == i and d["w"] > 1 for d in cur) for i in ours)
+            if key == prev and ready and waited >= min_wait:
                 return cur
             if waited >= max_wait:
                 return cur
@@ -158,10 +161,9 @@ class MacDisplays:
                     d["id"] in ours or d["id"] == gid or d["mirror_of"] in ours or d["mirror_of"] == gid)]
                 if not mirrored:
                     break
-                for d in mirrored:
-                    native_mac.unmirror(d["id"])
-                    log.info("un-mirrored display %s (%s) for this session", d["id"], d["name"])
-                displays = self._settle(min_wait=0.4)
+                native_mac.unmirror_many(d["id"] for d in mirrored)
+                log.info("un-mirrored %s for this session", ", ".join(d["name"] for d in mirrored))
+                displays = self._settle(min_wait=0.8)
 
         by_id = {d["id"]: d for d in displays}
         others = [d for d in displays if d["id"] not in ours and d["id"] != gid and not d["mirror_of"]]
@@ -216,12 +218,17 @@ class MacDisplays:
                 x += d["w"]
 
         if gid and gid in by_id and gid != main["id"]:
-            # park the glasses' own display diagonally off the bottom-right corner so the
-            # pointer practically never wanders onto it
-            all_right = max([right] + [origins[d["id"]][0] + d["w"] for d in vds])
-            all_bottom = max([bottom] + [origins[d["id"]][1] + d["h"] for d in vds])
-            origins[gid] = (all_right, all_bottom)
-        ok = native_mac.configure_origins(origins)
+            # park the glasses' own display diagonally off the main display's bottom-right
+            # corner (macOS wants it to touch the main display) so the pointer practically
+            # never wanders onto it
+            origins[gid] = (main["w"], main["h"])
+        for attempt in range(3):
+            ok = native_mac.configure_origins(origins)
+            got = {d["id"]: (d["x"], d["y"]) for d in self._settle(min_wait=0.3)}
+            wrong = [i for i in ordered_virtual if got.get(i) != origins.get(i)]
+            if not wrong:
+                break
+            log.debug("macOS moved %s; applying the arrangement again", wrong)
         self.changed = True
         self._desired = (ours, gid, main["id"])
         try:
