@@ -226,6 +226,8 @@ class Renderer:
         wx, wy = glfw.get_window_pos(self.window)
         ww, wh = glfw.get_window_size(self.window)
         if (mode.size.width, mode.size.height, x, y) != (ww, wh, wx, wy):
+            log.info("glasses display changed to %dx%d at %d,%d; moving the view there",
+                     mode.size.width, mode.size.height, x, y)
             self.reposition()
             return True
         return False

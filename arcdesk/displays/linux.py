@@ -371,9 +371,12 @@ class LinuxDisplays:
                 xrandr("--rmmode", mode, check=False)
             if self.saved:
                 _restore_layout(self.saved)
+            changed = bool(self.created_monitors or self.created_outputs or self.saved)
             self.created_monitors.clear()
             self.created_outputs.clear()
             STATE.unlink(missing_ok=True)
+            if changed:
+                log.info("X11 display layout restored")
         except Exception as e:
             log.error("restoring the X11 layout failed: %s (try `arcdesk restore`)", e)
 

@@ -14,6 +14,11 @@ echo "--- xrandr before"; xrandr --query; xrandr --listmonitors
 cd /src
 export XDG_CONFIG_HOME=/tmp/cfg
 export LIBGL_ALWAYS_SOFTWARE=1
+if [[ "${GLASSES:-}" == "dummy" ]]; then
+  # pretend the dummy output is the glasses: exercises the full-screen path
+  mkdir -p /tmp/cfg/arcdesk
+  echo '{"display_match": "DUMMY0"}' > /tmp/cfg/arcdesk/config.json
+fi
 /venv/bin/python -m arcdesk -v run --tracker sim:sweep --snapshot $out/x11_render.png --snapshot-after 6 --run-for 9 > $out/x11_run.log 2>&1 &
 pid=$!
 # wait for the virtual monitor, then put a window on it
