@@ -62,7 +62,8 @@ class Config:
     sharpen: float = 0.2                  # text sharpening when the screen is minified
     stereo: bool = False                  # side-by-side 3D (glasses switched to 3840x1080)
     ipd_mm: float = 63.0
-    arrange: str = "above"                # place virtual displays: above | left | right | below
+    arrange: str = "auto"                 # virtual displays: auto | above | left | right | below
+                                          # (auto: above on macOS, right on Linux/X11)
     unmirror: bool = True                 # turn off mirroring of the glasses while running
     control_host: str = "127.0.0.1"
     control_port: int = 7700

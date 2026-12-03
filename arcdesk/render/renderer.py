@@ -13,7 +13,7 @@ import glfw
 import numpy as np
 
 from ..config import Config, ScreenConfig
-from ..math3d import (IDENTITY, fov_from_diagonal, perspective, q_conj, q_from_yaw_pitch_roll,
+from ..math3d import (fov_from_diagonal, perspective, q_conj, q_from_yaw_pitch_roll,
                       q_to_mat4, translate)
 from .gl import (FLAT_FS, FLAT_VS, GL, SCREEN_FS, SCREEN_VS, Mesh, Uniforms, compile_program,
                  screen_mesh)
@@ -67,8 +67,9 @@ class ScreenView:
 
 
 class Renderer:
-    def __init__(self, cfg: Config, preview: bool = False, preview_size=(1280, 720)):
+    def __init__(self, cfg: Config, preview: bool = False, preview_size=(1280, 720), monitor_names=None):
         self.cfg = cfg
+        self.monitor_names = list(monitor_names or [])
         self.preview = preview
         self.preview_size = preview_size
         self.window = None
@@ -85,16 +86,33 @@ class Renderer:
 
     # ----------------------------------------------------------------- window
     def find_monitor(self):
+        """The glasses: by exact output name (from EDID), by name pattern, or as the
+        only secondary monitor with a glasses-like mode (1920x1080 / 3840x1080)."""
         pat = re.compile(self.cfg.display_match, re.I) if self.cfg.display_match else None
         mons = glfw.get_monitors() or []
-        names = []
+        named = []
         for m in mons:
             name = glfw.get_monitor_name(m)
             name = name.decode() if isinstance(name, bytes) else str(name)
-            names.append(name)
+            named.append((m, name))
+        for m, name in named:
+            if name in self.monitor_names:
+                return m, name
+        for m, name in named:
             if pat and pat.search(name):
                 return m, name
-        log.info("monitors: %s (no match for %r)", names, self.cfg.display_match)
+        import ctypes
+        addr = lambda m: ctypes.cast(m, ctypes.c_void_p).value  # noqa: E731
+        primary = addr(glfw.get_primary_monitor())
+        cands = []
+        for m, name in named:
+            mode = glfw.get_video_mode(m)
+            if addr(m) != primary and (mode.size.width, mode.size.height) in ((1920, 1080), (3840, 1080)):
+                cands.append((m, name))
+        if len(named) >= 2 and len(cands) == 1:
+            log.info("assuming %s is the glasses (only secondary 1080p monitor)", cands[0][1])
+            return cands[0]
+        log.info("monitors: %s (no match for %r)", [n for _, n in named], self.cfg.display_match)
         return None, None
 
     def open(self) -> None:
@@ -121,11 +139,13 @@ class Renderer:
             glfw.window_hint(glfw.FOCUS_ON_SHOW, False)
             glfw.window_hint(glfw.RESIZABLE, False)
             glfw.window_hint(glfw.REFRESH_RATE, mode.refresh_rate)
-            self.window = glfw.create_window(w, h, "ArcDesk", None, None)
+            fullscreen = sys.platform.startswith("linux")
+            self.window = glfw.create_window(w, h, "ArcDesk", monitor if fullscreen else None, None)
             if not self.window:
                 raise RuntimeError("could not create window")
-            glfw.set_window_pos(self.window, x, y)
-            glfw.set_window_size(self.window, w, h)
+            if not fullscreen:
+                glfw.set_window_pos(self.window, x, y)
+                glfw.set_window_size(self.window, w, h)
             self.monitor_name = name
             log.info("rendering on %s (%dx%d@%dHz at %d,%d)", name, w, h, mode.refresh_rate, x, y)
             if sys.platform == "darwin":

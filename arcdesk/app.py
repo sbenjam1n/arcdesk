@@ -6,11 +6,10 @@ import math
 import queue
 import signal
 import sys
-import threading
 import time
 
 from . import config as cfgmod
-from .config import Config, ScreenConfig
+from .config import Config
 from .devices import create as create_device
 from .fusion import OrientationFilter
 from .pose import PoseController
@@ -179,7 +178,8 @@ class App:
 
         self.device.start()
         pairs = self.displays.setup(self.cfg.screens)
-        self.renderer = Renderer(self.cfg, preview=self.preview)
+        names = self.displays.glasses_names() if hasattr(self.displays, "glasses_names") else []
+        self.renderer = Renderer(self.cfg, preview=self.preview, monitor_names=names)
         self.renderer.open()
         self.renderer.set_screens(pairs)
         self._wire_inputs()

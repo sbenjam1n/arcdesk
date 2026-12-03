@@ -193,7 +193,7 @@ class MacDisplays:
 
         vds = [by_id[i] for i in ordered_virtual if i != main["id"]]
         total_w = sum(d["w"] for d in vds)
-        mode = self.cfg.arrange
+        mode = self.cfg.arrange if self.cfg.arrange != "auto" else "above"
         if mode == "above":
             x = int(main["w"] / 2 - total_w / 2)
             for d in vds:
@@ -216,13 +216,11 @@ class MacDisplays:
                 x += d["w"]
 
         if gid and gid in by_id and gid != main["id"]:
-            gd = by_id[gid]
             # park the glasses' own display diagonally off the bottom-right corner so the
             # pointer practically never wanders onto it
             all_right = max([right] + [origins[d["id"]][0] + d["w"] for d in vds])
             all_bottom = max([bottom] + [origins[d["id"]][1] + d["h"] for d in vds])
             origins[gid] = (all_right, all_bottom)
-            del gd
         ok = native_mac.configure_origins(origins)
         self.changed = True
         self._desired = (ours, gid, main["id"])
