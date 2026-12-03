@@ -197,6 +197,22 @@ class Renderer:
         self._frame_start = time.perf_counter()
         return t or None
 
+    def check_monitor(self) -> bool:
+        """Follow mode changes of the glasses (e.g. 2D 1920x1080 <-> 3D 3840x1080)."""
+        if self.preview or not self.window:
+            return False
+        monitor, _ = self.find_monitor()
+        if monitor is None:
+            return False
+        mode = glfw.get_video_mode(monitor)
+        x, y = glfw.get_monitor_pos(monitor)
+        wx, wy = glfw.get_window_pos(self.window)
+        ww, wh = glfw.get_window_size(self.window)
+        if (mode.size.width, mode.size.height, x, y) != (ww, wh, wx, wy):
+            self.reposition()
+            return True
+        return False
+
     def reposition(self) -> None:
         """Follow the glasses display after the desktop arrangement changed."""
         if self.preview or not self.window:
@@ -281,7 +297,7 @@ class Renderer:
 
         if not self.hidden:
             view = q_to_mat4(q_conj(q_view))
-            if self.cfg.stereo and not self.preview:
+            if self.cfg.stereo and fbw >= 2.5 * fbh:   # glasses in 3840x1080 side-by-side mode
                 half = fbw // 2
                 ipd = self.cfg.ipd_mm / 1000.0
                 for i, eye in enumerate((-1, 1)):

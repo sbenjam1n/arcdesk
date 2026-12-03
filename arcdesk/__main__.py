@@ -40,6 +40,8 @@ def cmd_run(a) -> int:
             s.source = a.source
     if a.no_unmirror:
         cfg.unmirror = False
+    if a.stereo:
+        cfg.stereo = True
     from .app import App
     app = App(cfg, preview=a.preview, config_path=a.config, snapshot=a.snapshot,
               snapshot_after=a.snapshot_after, run_for=a.run_for)
@@ -253,6 +255,8 @@ def main(argv=None) -> int:
     r.add_argument("--source", help="override every screen's source (virtual | test | display:<name>)")
     r.add_argument("--port", type=int, help="control panel port")
     r.add_argument("--no-unmirror", action="store_true", help="leave display mirroring alone")
+    r.add_argument("--stereo", action="store_true",
+                   help="side-by-side 3D: switches the glasses to 3840x1080 and renders one view per eye")
     r.add_argument("--snapshot", help="write a PNG of the rendered view (debug)")
     r.add_argument("--snapshot-after", type=float, default=3.0)
     r.add_argument("--run-for", type=float, default=0.0, help="quit after N seconds (debug)")

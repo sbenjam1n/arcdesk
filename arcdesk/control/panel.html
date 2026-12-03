@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>ArcDesk</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 16 16%22%3E%3Cpath d=%22M2 12 A7 7 0 0 1 14 12%22 fill=%22none%22 stroke=%22%234cc2ff%22 stroke-width=%222.5%22/%3E%3C/svg%3E">
 <style>
   :root {
     --bg: #0e1116; --panel: #161b22; --line: #2a313c; --text: #e6e9ee; --dim: #8b95a5;
@@ -252,8 +253,10 @@ function drawMap() {
     ctx.strokeStyle = sc.enabled ? (dragging && dragging.i === i ? '#ffffff' : '#e6e9ee') : '#4a5361';
     ctx.beginPath(); pts.forEach(([x, y], k) => k ? ctx.lineTo(x, y) : ctx.moveTo(x, y)); ctx.stroke();
     const [mx, my] = pts[Math.floor(pts.length / 2)];
+    // label just beyond the screen, away from the viewer
+    const dx = mx - ox, dy = my - oy, dl = Math.hypot(dx, dy) || 1;
     ctx.fillStyle = '#8b95a5'; ctx.textAlign = 'center';
-    ctx.fillText(`${sc.name} · ${sc.width_px}×${sc.height_px}`, mx, my - 12);
+    ctx.fillText(`${sc.name} · ${sc.width_px}×${sc.height_px}`, mx + dx / dl * 22, my + dy / dl * 22 + 4);
     ctx.textAlign = 'left';
   });
   ctx.fillStyle = '#4cc2ff'; ctx.beginPath(); ctx.arc(ox, oy, 7, 0, 2 * Math.PI); ctx.fill();
@@ -292,9 +295,11 @@ cv.onwheel = e => {
 };
 
 // ------------------------------------------------------------------- status
+let offline = false;
 async function poll() {
   try {
     status = await api('/api/status');
+    if (offline) { offline = false; loadConfig(); }   // ArcDesk came back: reload its config
     const t = status.tracker;
     document.getElementById('trkdot').className = 'dot' + (t.connected ? ' ok' : '');
     document.getElementById('trk').textContent = t.connected ? (t.model || t.name) : 'glasses not connected';
@@ -309,9 +314,11 @@ async function poll() {
     if (cfg && status.mode !== cfg.mode && !dirty) { cfg.mode = status.mode; syncModes(); }
     drawMap();
   } catch (e) {
+    offline = true;
     document.getElementById('trk').textContent = 'ArcDesk not running';
     document.getElementById('trkdot').className = 'dot';
   }
+  setTimeout(poll, offline ? 2000 : 100);   // back off while ArcDesk is not running
 }
 api('/api/presets').then(list => {
   const bar = document.getElementById('presets');
@@ -319,7 +326,7 @@ api('/api/presets').then(list => {
     b.onclick = () => api('/api/preset/' + p, {}).then(() => setTimeout(loadConfig, 400)); bar.appendChild(b); });
 });
 loadConfig();
-setInterval(poll, 100);
+poll();
 </script>
 </body>
 </html>

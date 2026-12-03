@@ -42,11 +42,14 @@ class App:
         self.started = time.perf_counter()
         self.events = []
 
-        calib = cfgmod.load_calibration()
-        self.filter = OrientationFilter(initial_bias=tuple(calib.get("gyro_bias", (0.0, 0.0, 0.0))))
-        self.had_calibration = "gyro_bias" in calib
+        self.filter = OrientationFilter()
         self.pose = PoseController(cfg, self.filter)
         self.device = create_device(cfg.tracker, self.filter.update, self._on_device_event, cfg)
+        # gyro bias remembered per device type, so the first seconds are stable too
+        calib = cfgmod.load_calibration().get(self.device.name, {})
+        self.had_calibration = isinstance(calib, dict) and "gyro_bias" in calib
+        if self.had_calibration:
+            self.filter.bias = [float(v) for v in calib["gyro_bias"]]
         self.displays = make_display_manager(cfg, preview)
         self.renderer = None
         self.server = None
@@ -65,6 +68,8 @@ class App:
             self.commands.put(("recenter_later", 0.8))
         if name == "connected":
             self.commands.put(("recenter_later", 1.0))
+            if self.cfg.stereo:
+                self.device.set_stereo(True)
 
     def post(self, action: str, *args) -> None:
         """Thread-safe: queue an action for the main thread."""
@@ -99,8 +104,9 @@ class App:
             path = cfgmod.save(self.cfg, self.config_path)
             log.info("saved %s", path)
         elif action == "stereo":
-            self.cfg.stereo = bool(args[0])
+            self.cfg.stereo = (not self.cfg.stereo) if not args else bool(args[0])
             self.device.set_stereo(self.cfg.stereo)
+            log.info("stereo 3D %s", "on" if self.cfg.stereo else "off")
         elif action == "quit":
             self.running = False
         else:
@@ -179,7 +185,8 @@ class App:
         self.device.start()
         pairs = self.displays.setup(self.cfg.screens)
         names = self.displays.glasses_names() if hasattr(self.displays, "glasses_names") else []
-        self.renderer = Renderer(self.cfg, preview=self.preview, monitor_names=names)
+        psize = (1920, 540) if self.cfg.stereo else (1280, 720)   # preview SBS at half scale
+        self.renderer = Renderer(self.cfg, preview=self.preview, preview_size=psize, monitor_names=names)
         self.renderer.open()
         self.renderer.set_screens(pairs)
         self._wire_inputs()
@@ -194,6 +201,7 @@ class App:
         snapshot_done = False
         last_bias_save = time.perf_counter()
         loop_start = time.perf_counter()
+        last_monitor_check = loop_start
         try:
             while self.running and not self.renderer.should_close():
                 self.renderer.poll()
@@ -212,6 +220,9 @@ class App:
                 if hasattr(self.displays, "watchdog") and self.displays.watchdog(time.monotonic()):
                     self.renderer.poll()
                     self.renderer.reposition()
+                if now - last_monitor_check > 1.0:
+                    last_monitor_check = now
+                    self.renderer.check_monitor()
                 st = self.filter.state
                 if not self._initial_recenter_done and self.filter.samples > 200:
                     self.pose.recenter()
@@ -235,7 +246,7 @@ class App:
                     log.info("snapshot written to %s", cap)
 
                 if self.filter.bias_from_rest and now - last_bias_save > 30:
-                    cfgmod.save_calibration({"gyro_bias": list(self.filter.bias)})
+                    self._save_calibration()
                     last_bias_save = now
                 if self.run_for and now - loop_start > self.run_for:
                     break
@@ -270,15 +281,27 @@ class App:
         if self.hotkeys:
             self.hotkeys.poll()
 
+    def _save_calibration(self) -> None:
+        key = self.device.name
+        if key.startswith("sim"):
+            return
+        data = cfgmod.load_calibration()
+        data = {k: v for k, v in data.items() if isinstance(v, dict)}  # drop old flat format
+        data[key] = {"gyro_bias": list(self.filter.bias)}
+        cfgmod.save_calibration(data)
+
     def shutdown(self) -> None:
         log.info("shutting down")
         if self.filter.bias_from_rest:
-            cfgmod.save_calibration({"gyro_bias": list(self.filter.bias)})
+            self._save_calibration()
         for part in (self.server, self.hotkeys):
             try:
                 part and part.stop()
             except Exception:
                 pass
+        if self.cfg.stereo:
+            self.device.set_stereo(False)   # leave the glasses in normal 2D mode
+            time.sleep(0.1)
         try:
             self.device.stop()
         except Exception:

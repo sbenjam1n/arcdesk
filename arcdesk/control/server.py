@@ -22,7 +22,7 @@ from .. import config as cfgmod
 
 log = logging.getLogger("arcdesk.control")
 PANEL = Path(__file__).with_name("panel.html")
-ACTIONS = {"recenter", "mode", "toggle", "zoom_in", "zoom_out", "closer", "farther", "save", "quit"}
+ACTIONS = {"recenter", "mode", "toggle", "zoom_in", "zoom_out", "closer", "farther", "save", "quit", "stereo"}
 
 
 class ControlServer:
