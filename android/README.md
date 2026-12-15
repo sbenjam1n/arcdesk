@@ -3,15 +3,15 @@
 This directory holds the Android version of ArcDesk:
 
 - [Implementation index](../Plans/arcdesk-android-implementation-v1.4.md): the design.
-- [Execution plan](../Plans/arcdesk-android-execution-plan-v1.4.md): the tasks and their status.
+- [Execution plan](../Plans/arcdesk-android-execution-plan-v1.5.md): the tasks and their status.
 
 ## Layout
 
 | Module | What | Status |
 |---|---|---|
-| `core` | Kotlin Multiplatform core with no Android dependencies, tested on the JVM. Contains the glasses protocols (RayNeo, XREAL), head-tracking fusion and pose, the [ADIM sample format](../docs/adim-format.md), config (the same JSON as desktop ArcDesk), screen geometry, multi-source fusion, and the VNC (RFB) client in `dev.arcdesk.core.vnc`. | JVM target builds; 64 tests |
+| `core` | Kotlin Multiplatform core with no Android dependencies, tested on the JVM. Contains the glasses protocols (RayNeo, XREAL), head-tracking fusion and pose, the [ADIM sample format](../docs/adim-format.md), config (the same JSON as desktop ArcDesk), screen geometry, multi-source fusion, and the VNC (RFB) client in `dev.arcdesk.core.vnc`. | JVM target builds; 71 tests |
 | `app` | the Android app | not started (execution plan phase 5) |
-| `testinfra` | Docker VNC and SSH servers for the protocol tests | [`vnc/`](testinfra/vnc/README.md): TigerVNC Xvnc; SSH not started (phase 4) |
+| `testinfra` | Docker VNC and SSH servers for the protocol tests | [`vnc/`](testinfra/vnc/README.md): TigerVNC Xvnc, x11vnc, x0vncserver; SSH not started (phase 4) |
 
 ## Build and test
 
@@ -22,7 +22,7 @@ cd android
 ./gradlew :core:jvmTest
 ```
 
-The VNC client is also tested against a real TigerVNC server in Docker. The decoded desktop must equal the server's own screenshot pixel for pixel, and a three-monitor layout must come back on request:
+The VNC client is also tested against three real VNC servers in Docker (TigerVNC Xvnc, x11vnc, x0vncserver). The decoded desktop must equal the server's own screenshot pixel for pixel, a three-monitor layout must come back on request (Xvnc), and pointer, wheel and typed input must arrive in the X server exactly as sent:
 
 ```sh
 android/testinfra/vnc/run-integration.sh          # from the repo root; needs Docker

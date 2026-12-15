@@ -1,9 +1,9 @@
 # ArcDesk for Android: Execution Plan
 
-Index Version: 1.4
+Index Version: 1.5
 Created: 2026-12-15
 Companion index: `Plans/arcdesk-android-implementation-v1.4.md` **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
-Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM).
+Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server.
 
 ---
 
@@ -105,9 +105,18 @@ As of 2026-12-15:
 - **[v1.4]** As of 2026-12-15 (`/loop`, second round):
   - The VNC client core exists in `android/core` (`dev.arcdesk.core.vnc`): RFB 3.3/3.7/3.8 handshake, None and VNC Authentication (pure-Kotlin DES), a bounds-checked framebuffer, decoders for Raw, CopyRect, Hextile, Zlib, TRLE and ZRLE, and the Cursor, DesktopSize, ExtendedDesktopSize, LastRect and DesktopName pseudo-encodings.
   - Against TigerVNC Xvnc 1.12 in Docker (`android/testinfra/vnc`, CI job `vnc-integration`): the decoded desktop equals the server's own `xwd` screenshot pixel for pixel; Hextile and Raw decode the same pixels as ZRLE; a 3×1920×1080 SetDesktopSize request comes back as three screens with status OK. Rungs C-1 and C-2 are met on the JVM.
-  - Finding: until the client sends a pointer event, TigerVNC draws the pointer into the framebuffer itself and sends an empty cursor shape. The Android client should send one pointer event at connect (the cursor's position is unknown, so use the screen centre) so that the cursor is drawn locally from the start (affects 3.8 and 5.6).
+  - Finding: until the client sends a pointer event, TigerVNC draws the pointer into the framebuffer itself and sends an empty cursor shape. ~~The Android client should send one pointer event at connect (the cursor's position is unknown, so use the screen centre) so that the cursor is drawn locally from the start (affects 3.8 and 5.6).~~ **[v1.5]** One event is not enough (see the v1.5 snapshot): use `RfbClient.placePointer` at connect.
   - Finding: TigerVNC does not offer Zlib or TRLE, and sends Raw when only those are requested; those two decoders are covered by randomized unit round trips only until x11vnc joins the matrix (3.1).
   - `android/core` now has 64 tests (3 of them need the Docker server and are skipped otherwise).
+- **[v1.5]** As of 2026-12-15 (`/loop`, third round):
+  - The test image serves three servers: TigerVNC Xvnc, x11vnc on Xvfb, and X0tigervnc (x0vncserver) on Xvfb. `run-integration.sh` and the CI job run all three. Each passes five tests: pixel-exact against `xwd`; every encoding it sends decodes to the same pixels; CopyRect from a moved window (Xvnc); a three-monitor layout (Xvnc); buttons, wheel, pointer position and typed text observed inside the X server with `xinput`, `xdotool` and the xterm's output file.
+  - Zlib is now verified against a real server (x11vnc) and CopyRect too (Xvnc moving a window). TRLE is still checked only by unit round trips: no open-source server in the matrix sends it.
+  - Finding (corrects v1.4): TigerVNC samples the cursor position once per pass of its event loop and switches to a client-drawn cursor only when the cursor moves. If the remote cursor already sits where the client points (for example, left there by an earlier session), a single pointer event changes nothing, and the cursor stays drawn into the image. `RfbClient.placePointer(x, y)` moves one pixel aside at once and onto the target after the next update. Use it at connect (5.6).
+  - Finding: x0vncserver 1.12 does not add Shift for typed capitals and symbols, and drops the following characters. `typeText` therefore sends Shift_L around characters that need it on a US keyboard by default (`shiftHint`); Xvnc and x11vnc accept text both ways. A host setting to turn the hint off may be needed for non-US server layouts (8.6).
+  - Finding: x11vnc passes X buttons 1 to 5 only, so there is no horizontal wheel through it. x0vncserver sends an empty cursor shape, so the app must draw its own default pointer when a server gives none (5.6).
+  - Finding: Debian's `x0vncserver` wrapper forces `-localhost=1` and its own password file; remote clients are dropped right after connecting. Start `X0tigervnc` directly. Worth a troubleshooting line in the user docs (8.6).
+  - New: `Keysym` maps Android key codes (checked against the SDK's `android.jar`) and text to X11 keysyms; `RfbClient.scroll`, `typeText` and `placePointer`.
+  - `android/core` now has 71 tests (5 need the Docker servers and are skipped otherwise).
 
 ## Index Cross-Reference
 
@@ -244,18 +253,21 @@ Milestone M2. The RFB client lives in `core` (JVM-testable). Exit: rungs C-1 and
   - Add a CI job.
   - *Refs:* VNC-31, R§9. *Depends:* 0.3, 0.4. *Done when:* every container starts with a known desktop image and a password. `PF` · Agent
   - **[v1.4]** TigerVNC Xvnc 1.12 is in: `android/testinfra/vnc` (Debian bookworm; xterm with known text, xclock, xeyes; `SECURITY=none|vncauth`; port on 127.0.0.1 only), `run-integration.sh`, and the CI job `vnc-integration`. Still to add: x11vnc (with `-clip`), x0vncserver and wayvnc on headless Sway.
+  - **[v1.5]** x11vnc 0.9.16 and x0vncserver (X0tigervnc 1.12) added to the same image (`SERVER=x11vnc|x0vncserver`); `run-integration.sh` runs all three. Still to add: x11vnc with `-clip` (a per-monitor crop, mode B-like) and wayvnc on headless Sway.
 - [ ] **3.2 Transport and handshake.**
   - RFB 3.3, 3.7 and 3.8; security types None (1) and VNC Authentication (2); ServerInit; pixel-format negotiation (32-bit).
   - *Refs:* VNC-01, VNC-02. *Depends:* 3.1. *Done when:* the client connects to every server in the matrix. `PF` · Agent
   - **[v1.4]** Implemented (`RfbClient.handshake`, `Des`); versions 3.889 (Apple) and 4.x map to 3.8. Scripted-server tests cover all three versions, auth failure with the server's reason, refusal, and no supported security type; DES matches `javax.crypto` on 500 random blocks. Connects to TigerVNC with None and with VNC Authentication; a wrong password is reported. Open until the rest of the matrix (3.1) exists.
+  - **[v1.5]** Also connects to x11vnc and x0vncserver, with None and with VNC Authentication. Only wayvnc is left.
 - [x] **3.3 Framebuffer model.** **[v1.4]** Done 2026-12-15: `Framebuffer` (ARGB `IntArray`, dirty rectangles merged past 64, overlap-safe copy, size caps, remote screen list, cursor shape, generation counter). Mapping onto `SourceSurface` happens with the renderer (5.6).
   - A CPU staging buffer, a dirty-rectangle accumulator and cursor state.
   - The surfaces list maps onto `SourceSurface` (R§4).
   - *Refs:* R§4, R§8.6. *Depends:* 3.2. *Done when:* unit tests cover partial updates, CopyRect overlaps and resizes. `PF` · Agent
-- [ ] **3.4 Lossless encodings.**
+- [x] **3.4 Lossless encodings.** **[v1.5]** Done 2026-12-15, with one caveat: TRLE has no server in the open-source matrix (RealVNC sends it), so it is covered by randomized unit round trips only.
   - Raw (0), CopyRect (1), Hextile (5), Zlib (6), TRLE (15) and ZRLE (16), with bounds checks on every rectangle.
   - *Refs:* VNC-10, R12. *Depends:* 3.3. *Done when:* the decoded output matches a reference capture, per encoding, against the matrix. `PF` · Agent
   - **[v1.4]** All six decoders written, with bounds checks; randomized round trips through independent test encoders pass for every one (ZRLE and Zlib keep one zlib stream across rectangles), and hostile data raises `RfbException` without crashing. Against Xvnc: ZRLE equals the server's screenshot, and Hextile and Raw equal ZRLE. Zlib, TRLE and CopyRect still need a server that sends them (x11vnc, 3.1).
+  - **[v1.5]** Zlib verified against x11vnc (same pixels as ZRLE); CopyRect verified against Xvnc (a moved window, then pixel-exact against `xwd`).
 - [ ] **3.5 Tight encoding with JPEG.**
   - Hide the JPEG decoder behind an interface: ImageIO on the JVM, `BitmapFactory` on Android.
   - *Refs:* VNC-11. *Depends:* 3.4. *Done when:* Tight sessions decode correctly from Xvnc. `PF` · Agent
@@ -264,6 +276,7 @@ Milestone M2. The RFB client lives in `core` (JVM-testable). Exit: rungs C-1 and
   - Verify each encoding number against rfbproto.
   - *Refs:* VNC-20 to VNC-25. *Depends:* 3.4. *Done when:* each is negotiated and exercised against a server that supports it. `PF` · Agent
   - **[v1.4]** Done and exercised against Xvnc: Cursor (-239), ExtendedDesktopSize (-308, including SetDesktopSize status), LastRect (-224). Done, unit-tested only: DesktopSize (-223), DesktopName (-307). Server Fence and EndOfContinuousUpdates messages are parsed, but the client does not yet enable ContinuousUpdates or answer fences. Still to do: XCursor, ContinuousUpdates/Fence, compression and quality levels, QEMU extended keys.
+  - **[v1.5]** Cursor also exercised against x11vnc (18×18 shape). x0vncserver sends an empty shape.
 - [x] **3.7 Multi-screen modes A and C.** **[v1.4]** Done 2026-12-15 on the JVM: the screen list from ExtendedDesktopSize is kept in `Framebuffer.screens`; `setDesktopSize` asks for a layout; against Xvnc a 3×1920×1080 request returns three screens at x = 0, 1920, 3840 with status OK, and `vncShot` writes one crop per screen (rung C-2). Placing the crops as surfaces is 5.6.
   - Split the ExtendedDesktopSize screen list into surface crops.
   - SetDesktopSize layout requests: for example, the `triple` preset asks for three 1920×1080 screens.
@@ -274,7 +287,8 @@ Milestone M2. The RFB client lives in `core` (JVM-testable). Exit: rungs C-1 and
   - A keysym mapping table from Android key codes, testable on the JVM.
   - Clipboard via legacy cut text and the extended clipboard (VNC-26, verify its number).
   - *Refs:* R§8.8. *Depends:* 3.2. *Done when:* xdotool-observed events in Xvnc match what was sent. `PF` · Agent
-  - **[v1.4]** Message encoding done and byte-tested: KeyEvent, PointerEvent (clamped to the framebuffer), ClientCutText (Latin-1, `?` for anything else), SetDesktopSize. Still to do: the Android keysym table, scrolling as buttons 4 to 7, extended clipboard, the xdotool check, and one pointer event at connect (see the v1.4 status finding).
+  - **[v1.4]** Message encoding done and byte-tested: KeyEvent, PointerEvent (clamped to the framebuffer), ClientCutText (Latin-1, `?` for anything else), SetDesktopSize. Still to do: the Android keysym table, scrolling as buttons 4 to 7, extended clipboard, the xdotool check, ~~and one pointer event at connect (see the v1.4 status finding)~~ **[v1.5]** (superseded by `placePointer`, see the v1.5 snapshot).
+  - **[v1.5]** Done except the extended clipboard: `Keysym` (Android key codes, checked against `android.jar`; text; numpad with Num Lock on and off), `scroll` (buttons 4 to 7, held buttons kept), `typeText` (with the Shift hint), `placePointer`. On all three servers the X server sees exactly what was sent: button 1 and wheel buttons 4 to 7 (4 and 5 only on x11vnc) as XI2 raw events, the pointer position via `xdotool`, and typed text including capitals and symbols in the xterm.
 - [ ] **3.9 Further security types.**
   - Apple Remote Desktop (30) and VeNCrypt (19), including certificate pinning.
   - *Refs:* VNC-03, VNC-04. *Depends:* 3.2, Q-5 (for testing against macOS). *Done when:* logs in to macOS Screen Sharing with a user account, and to a VeNCrypt-enabled Xvnc. `PF` `MAC` · Agent
@@ -624,6 +638,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-15 | 1.5 | Three-server VNC matrix (Xvnc, x11vnc, x0vncserver) in Docker and CI; all pass the five integration tests. Done: 3.4 (TRLE unit-only caveat). 3.8 done except the extended clipboard. Findings: `placePointer` replaces the single connect-time pointer event (corrects v1.4); x0vncserver needs client-sent Shift; x11vnc has no horizontal wheel; x0vncserver sends no cursor shape; Debian's x0vncserver wrapper forces localhost. `android/core` has 71 tests. |
 | 2026-12-15 | 1.4 | VNC client core (phase 3 begins). Done: 3.3, 3.7, 3.13. In progress: 3.1 (TigerVNC in Docker plus CI job), 3.2, 3.4, 3.6, 3.8. Rungs C-1 and C-2 met on the JVM: pixel-exact against the server's own screenshot; three-monitor layout via SetDesktopSize. Findings: send a pointer event at connect (TigerVNC otherwise draws the cursor into the image); TigerVNC never sends Zlib or TRLE. `android/core` has 64 tests. |
 | 2026-12-15 | 1.3 | Main-session `/loop` takes over from the overnight fork. CI fixed (branch trigger `master`) and green; actions bumped (0.4). Done: 1.9 (sources, hosts, workspaces, key preservation) and 1.11 (multi-source fusion; synthetic MT-15 0.32°). `android/core` has 44 tests. |
 | 2026-12-15 | 1.2 | Overnight progress (agent alone). Done: 0.2 (licence review, index v1.4; D5 resolves to our own VT parser), 0.5, 1.1–1.7, 1.10, 2.1, 2.3. In progress: 0.3, 0.4, 1.8 (simulated golden data; MT-5 met with zero difference), 1.9, 2.2. MT-13 measured on loopback; MT-17 is now 34 tests. Found an existing Android SDK, emulator and AVD on the Mac (0.6, Q-8). Q-9 done. Companion index reference updated to v1.4. |
