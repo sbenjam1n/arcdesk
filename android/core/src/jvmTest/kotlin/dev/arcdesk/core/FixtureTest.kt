@@ -35,8 +35,14 @@ class FixtureTest {
     }
 
     @Test fun desktopConfigFilesLoad() {
-        val d = Config.fromJson(File(root, "config/default.json").readText())
-        assertEquals(Config(), d)
+        val raw = File(root, "config/default.json").readText()
+        val d = Config.fromJson(raw)
+        assertEquals(Config(), d.copy(extras = emptyMap()))
+        // desktop-only keys are kept and written back with the same values
+        assertTrue(listOf("present", "arrange", "hotkeys", "display_match", "unmirror").all { it in d.extras })
+        val original = Json.parseToJsonElement(raw).jsonObject
+        val rewritten = Json.parseToJsonElement(d.toJson()).jsonObject
+        for ((k, v) in original) assertEquals(v, rewritten[k], k)
         val t = Config.fromJson(File(root, "config/triple_follow.json").readText())
         assertEquals(listOf("Left", "Center", "Right"), t.screens.map { it.name })
         assertEquals(Mode.FOLLOW, t.poseSettings().mode)
