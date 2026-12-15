@@ -14,9 +14,16 @@ android {
         versionCode = 1
         versionName = "0.1.0"
     }
+    packaging {
+        resources {
+            // BouncyCastle's three jars (bcprov, bcpkix, bcutil) carry the same MIT licence file: keep one copy
+            pickFirsts += "META-INF/LICENSE.md"
+        }
+    }
     lint {
         checkDependencies = true          // also the core's Android code (NewApi against minSdk 29)
         warningsAsErrors = true
+        lintConfig = file("lint.xml")
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17

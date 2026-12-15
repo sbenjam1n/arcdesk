@@ -57,3 +57,15 @@ class AndroidJpegDecoderTest {
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class AndroidTlsTest : TlsTests()
+
+/**
+ * SSH with Android's security providers in place (Robolectric: Conscrypt first, and Android's own "BC"
+ * where the SDK has one): sshj must still get the bundled BouncyCastle (decision D4).
+ */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class AndroidSshTest : dev.arcdesk.core.ssh.SshTests()
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class AndroidSshKeysTest : dev.arcdesk.core.ssh.SshKeysTests()

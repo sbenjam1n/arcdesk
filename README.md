@@ -724,7 +724,7 @@ Ideas, roughly in order:
   - Confirm the RayNeo button codes.
 - **OpenXR on Linux:** a RayNeo driver for Monado, so VR apps can use the glasses as a headset that tracks rotation only.
 - **Packaging:** Homebrew and PyPI.
-- **ArcDesk for Android** (in development, [`android/`](android/README.md)). It shows floating screens on the glasses from a phone, with VNC remote desktops and a built-in SSH terminal as first-class screen sources. Its shared Kotlin core already reproduces the desktop head tracking exactly, and its VNC client decodes a real TigerVNC desktop pixel for pixel. See the [execution plan](Plans/arcdesk-android-execution-plan-v1.12.md).
+- **ArcDesk for Android** (in development, [`android/`](android/README.md)). It shows floating screens on the glasses from a phone, with VNC remote desktops and a built-in SSH terminal as first-class screen sources. Its shared Kotlin core already reproduces the desktop head tracking exactly, its VNC client decodes a real TigerVNC desktop pixel for pixel, and its SSH service carries terminals and VNC over one connection per host. See the [execution plan](Plans/arcdesk-android-execution-plan-v1.13.md).
 
 ## Development
 

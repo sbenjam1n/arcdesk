@@ -42,7 +42,19 @@ Cost in an Android app: the library, its dependencies and the small harness, dex
 - **API.** sshj's channels are plain blocking streams. A direct-tcpip channel becomes an `RfbTransport` in three lines, with no local socket, and VNC over SSH (4.8) needs nothing more. MINA's API is asynchronous with futures. The host-key check, for one, runs during a background key exchange that the caller has to wait for.
 - **Size.** sshj is smaller on its own (246 KB against 611 KB of dex). With BouncyCastle, BouncyCastle dominates both.
 - **Equal.** Both passed every check with BouncyCastle: password and all key types, PTY and resize, several channels on one connection, the tunnel, and keepalives that notice a dead server in 12 s.
-- **In MINA's favour.** Only MINA offered a post-quantum hybrid key exchange (sntrup761x25519-sha512, with BouncyCastle). sshj 0.50.0 negotiated curve25519-sha256. Recorded as a follow-up: watch sshj for `mlkem768x25519-sha256` or `sntrup761x25519-sha512`. MINA stays the fallback if a requirement appears that sshj cannot meet.
+- **In MINA's favour, against OpenSSH 9.2.** ~~Only MINA offered a post-quantum hybrid key exchange (sntrup761x25519-sha512, with BouncyCastle). sshj 0.50.0 negotiated curve25519-sha256. Recorded as a follow-up: watch sshj for `mlkem768x25519-sha256` or `sntrup761x25519-sha512`.~~ Corrected in the addendum below: sshj 0.50.0 with BouncyCastle already offers `mlkem768x25519-sha256`, which OpenSSH 9.2 does not have. MINA stays the fallback if a requirement appears that sshj cannot meet.
+
+## Addendum: post-quantum key exchange with OpenSSH 10 (2026-12-15, execution plan 4.3)
+
+OpenSSH 9.2 offers `sntrup761x25519-sha512` but not `mlkem768x25519-sha256`, which OpenSSH added in 9.9 and made its default in 10.0. Probe: the spike's password-login check against Debian trixie's OpenSSH 10.0p2.
+
+| | sshj 0.50.0 | sshj + BouncyCastle | MINA SSHD 2.20.1 | MINA + BouncyCastle |
+|---|---|---|---|---|
+| Key exchange with OpenSSH 10.0 | curve25519-sha256 | **mlkem768x25519-sha256** | curve25519-sha256 | sntrup761x25519-sha512 in one run; the other run closed during key exchange (not investigated) |
+
+- sshj ships `MLKEM768X25519SHA256` and takes ML-KEM from BouncyCastle (or from the JDK's own KEM API on JDK 24 and later), so on JDK 17 and on Android it needs BouncyCastle, which D4 includes anyway.
+- So sshj with BouncyCastle gets a post-quantum hybrid against OpenSSH 9.9 and later, and MINA against 8.5 and later (sntrup761). Servers between 8.5 and 9.8 (Debian 12, Ubuntu 24.04) give sshj curve25519 only.
+- ArcDesk's own SSH tests show the same: against MINA's test server, sshj with BouncyCastle negotiates `mlkem768x25519-sha256`.
 
 ## Pitfalls found (for 4.3)
 

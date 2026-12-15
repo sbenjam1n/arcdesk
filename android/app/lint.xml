@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<lint>
+    <!-- BouncyCastle's EST client (org.bouncycastle.est.jcajce.JcaJceUtils, in bcpkix) has a trust-all
+         X509TrustManager. ArcDesk never uses EST: sshj needs bcpkix only to read encrypted PEM keys
+         (EncryptedPEMKeyReader), and R8 drops the EST classes from release builds. Only this check, only this jar. -->
+    <issue id="TrustAllX509TrustManager">
+        <ignore path="**/bcpkix-jdk18on-*.jar" />
+    </issue>
+</lint>

@@ -23,19 +23,6 @@ kotlin {
         withHostTestBuilder {}.configure { isIncludeAndroidResources = true }
     }
 
-    sourceSets {
-        commonMain.dependencies {
-            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
-        }
-        commonTest.dependencies {
-            implementation(kotlin("test"))
-        }
-        getByName("androidHostTest").dependencies {
-            implementation("junit:junit:4.13.2")
-            implementation("org.robolectric:robolectric:4.18.1")
-        }
-    }
-
     // javaMain: shared by the JVM and Android targets
     @OptIn(org.jetbrains.kotlin.gradle.ExperimentalKotlinGradlePluginApi::class)
     applyDefaultHierarchyTemplate {
@@ -46,6 +33,31 @@ kotlin {
             }
         }
     }
+
+    sourceSets {
+        commonMain.dependencies {
+            implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.13.0")
+        }
+        commonTest.dependencies {
+            implementation(kotlin("test"))
+        }
+        // SSH (execution plan 4.3, decision D4): sshj with BouncyCastle, for the JVM and Android alike
+        getByName("javaMain").dependencies {
+            implementation("com.hierynomus:sshj:0.50.0")
+            implementation("org.bouncycastle:bcprov-jdk18on:1.87")
+            implementation("org.bouncycastle:bcpkix-jdk18on:1.87")
+        }
+        // an in-process SSH server for the SSH tests (test only)
+        getByName("javaTest").dependencies {
+            implementation("org.apache.sshd:sshd-core:2.20.1")
+        }
+        getByName("androidHostTest").dependencies {
+            implementation("junit:junit:4.13.2")
+            implementation("org.robolectric:robolectric:4.18.1")
+        }
+    }
+
+
 }
 
 // Shared fixtures live at the repo root (testdata/), used by the Python tests too.
@@ -66,3 +78,9 @@ tasks.register<JavaExec>("vncShot") {
 
 // Full stack traces for repeated exceptions, so fuzzing failures always name the line (3.11).
 tasks.withType<Test>().configureEach { jvmArgs("-XX:-OmitStackTraceInFastThrow") }
+
+lint {
+    // TrulyRandom is about the SecureRandom flaw of Android 4.3 and older (minSdk is 29). It checks
+    // bytecode, so Kotlin's @Suppress cannot reach it.
+    disable += "TrulyRandom"
+}

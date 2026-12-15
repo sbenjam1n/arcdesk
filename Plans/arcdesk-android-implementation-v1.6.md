@@ -1,9 +1,9 @@
 # ArcDesk for Android: Implementation Index
 
-Index Version: 1.5
+Index Version: 1.6
 Created: 2026-12-14
 Updated: 2026-12-15
-Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle.
+Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH.
 Scope: an Android app that turns display glasses connected to a phone into a workspace of floating, head-anchored screens. Remote desktops over VNC are a first-class screen source.
 
 ---
@@ -477,8 +477,10 @@ Idea: run `arcdesk host` on the computer. It reuses desktop ArcDesk's virtual-di
 - **[v1.5]** Library notes from the D4 spike:
   - The VNC transport is an SSH direct-tcpip channel's streams, with no local listening socket, so no other app on the phone can reach the forward.
   - Keepalives (`keepalive@openssh.com` with replies) must be configured before connecting. With requests every 2 s and 5 unanswered allowed, a hung server is noticed in about 12 s.
-  - On Android, the bundled BouncyCastle has to replace the platform's cut-down "BC" provider before sshj looks it up [VERIFY on the emulator].
-  - sshj 0.50.0 does not yet offer a post-quantum hybrid key exchange; MINA SSHD with BouncyCastle negotiated sntrup761x25519-sha512 with OpenSSH 9.2.
+  - On Android, the bundled BouncyCastle has to replace the platform's cut-down "BC" provider before sshj looks it up [VERIFY on the emulator]. **[v1.6]** `SshCrypto` does this, adding BouncyCastle last so the platform's providers stay first for everything else; a host test with a stand-in "BC" provider covers the replacement, and the real platform provider still needs the emulator.
+  - ~~sshj 0.50.0 does not yet offer a post-quantum hybrid key exchange; MINA SSHD with BouncyCastle negotiated sntrup761x25519-sha512 with OpenSSH 9.2.~~ **[v1.6] Corrected:** sshj 0.50.0 with BouncyCastle offers `mlkem768x25519-sha256` and negotiates it with OpenSSH 10.0, which the spike's OpenSSH 9.2 did not have. It does not offer sntrup761x25519-sha512, so servers from OpenSSH 8.5 to 9.8 get curve25519 (`android/spikes/ssh/README.md`, addendum).
+  - **[v1.6]** Host keys are checked by type: a known key connects, a type not seen before asks (naming the keys already accepted), and a different key of a known type is a hard block that never asks. A blocked or declined key and a refused login stop reconnecting; network failures retry with backoff (1 s doubling to 30 s, ±20%).
+  - **[v1.6]** Keys generated in the app are written in OpenSSH's own format, unencrypted, so a user can export one to `ssh` unchanged; the key store protects them at rest (5.10). Imported keys are kept as given, encrypted or not.
 - **Threat notes:**
   - Treat all server data as untrusted (VNC-30).
   - Clipboard sync is off by default.
@@ -614,9 +616,10 @@ ArcDesk is MIT. ✓ = compatible to bundle, ⚠ = compatible with conditions, �
 | Apache MINA SSHD | SSH client | Apache-2.0 | ✓ **[v1.4]** [LICENSE.txt](https://github.com/apache/mina-sshd/blob/master/LICENSE.txt) |
 | JSch (mwiede fork) | SSH client | BSD-style | ✓ ~~[VERIFY]~~ **[v1.4]** confirmed: [LICENSE.txt](https://github.com/mwiede/jsch/blob/master/LICENSE.txt) (JSch 0.0.x was LGPL; later releases BSD-style) |
 | Termux `terminal-emulator` / `terminal-view` | terminal emulation | ~~Apache-2.0 (app itself is GPLv3)~~ **[v1.4]** unclear: the repo [LICENSE.md](https://github.com/termux/termux-app/blob/master/LICENSE.md) is "GPLv3 only", with an exception for the Terminal Emulator for Android code these libraries contain. There are no per-directory licence files and no source headers, and GitHub reports `NOASSERTION`. Termux's own changes in those directories are not shown to be Apache-2.0 | ~~✓ [VERIFY per-directory LICENSE.md]~~ **[v1.4]** ✗ do not bundle or copy (D5 resolved: own parser) |
-| **[v1.5]** BouncyCastle (`bcprov`, `bcpkix`) | crypto for sshj on Android (Ed25519, ChaCha20-Poly1305, key files) | MIT ([LICENSE.md](https://github.com/bcgit/bc-java/blob/main/LICENSE.md)) | ✓ |
+| **[v1.5]** BouncyCastle (`bcprov`, `bcpkix`; **[v1.6]** and `bcutil`, which `bcpkix` needs) | crypto for sshj on Android (Ed25519, ChaCha20-Poly1305, key files) | MIT ([LICENSE.md](https://github.com/bcgit/bc-java/blob/main/LICENSE.md)) | ✓ |
 | **[v1.5]** asn-one (sshj dependency) | ASN.1 | Apache-2.0 (Maven Central POM) | ✓ |
 | **[v1.5]** SLF4J API (sshj dependency) | logging facade | MIT ([LICENSE.txt](https://github.com/qos-ch/slf4j/blob/master/LICENSE.txt)) | ✓ |
+| **[v1.6]** Apache MINA SSHD (tests only) | in-process SSH server for the core's SSH tests; not shipped | Apache-2.0 | ✓ |
 | **[v1.4]** Terminal Emulator for Android (jackpal) | terminal emulation, original upstream of Termux's libraries | Apache-2.0 ([repo](https://github.com/jackpal/Android-Terminal-Emulator), archived) | ✓ may borrow with attribution |
 | xterm.js | terminal in WebView | MIT | ✓ |
 | Shizuku API | elevated APIs | ~~Apache-2.0~~ **[v1.4]** MIT ([Shizuku-API LICENSE](https://github.com/RikkaApps/Shizuku-API/blob/master/LICENSE)); the Shizuku app itself is Apache-2.0 with naming restrictions | ✓ ~~[VERIFY]~~ **[v1.4]** confirmed |
@@ -693,10 +696,10 @@ All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
 
 ### Phase 3: SSH
 
-- [ ] SSH transport (D4), known hosts, Keystore keys (SSH-06, SSH-07).
+- [ ] SSH transport (D4), known hosts, Keystore keys (SSH-06, SSH-07). **[v1.6]** Transport, host-key checks and key generation and import are done in the core (execution plan 4.3 to 4.5); the Keystore-backed storage is 5.10.
 - [ ] Terminal emulator and GPU text (SSH-02, SSH-03, SSH-04).
 - [ ] Multiple sessions as screens, clipboard, scrollback (SSH-05, SSH-09).
-- [ ] Port forwarding and one-click VNC-over-SSH (SSH-08, section 12).
+- [ ] Port forwarding and one-click VNC-over-SSH (SSH-08, section 12). **[v1.6]** The tunnel works in the core (execution plan 4.8); the one click is the app's.
 
 ### Phase 4: Local sources
 
@@ -762,7 +765,7 @@ All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
 | D1 | Where does the Android code live? | `android/` folder in the arcdesk repo (shared fixtures, presets, protocol notes) | Accepted [v1.3] |
 | D2 | Minimum Android version | API 29 (Android 10); revisit after S5 | Accepted [v1.3] |
 | D3 | Graphics API | GLES 3.0 (simpler port, external textures); Vulkan only if pacing demands it | Accepted [v1.3] |
-| D4 | SSH library | sshj or Apache MINA SSHD; pick after a spike on Ed25519, forwarding and API ergonomics | Accepted [v1.3]: chosen by a short comparison (execution plan task 4.1). **[v1.5] Decided 2026-12-15: sshj 0.50.0 with BouncyCastle 1.87.** With BouncyCastle, both passed every check against OpenSSH 9.2: all key types, PTY, several channels on one connection, VNC through a tunnel, and keepalives. sshj references no classes that Android lacks; MINA references JMX and JAAS. sshj has plain blocking streams (a tunnel is directly an `RfbTransport`) and is smaller (246 KB of dex against 611 KB, before BouncyCastle). MINA's advantage, a post-quantum hybrid key exchange, is a follow-up to watch in sshj. Results: `android/spikes/ssh/README.md` |
+| D4 | SSH library | sshj or Apache MINA SSHD; pick after a spike on Ed25519, forwarding and API ergonomics | Accepted [v1.3]: chosen by a short comparison (execution plan task 4.1). **[v1.5] Decided 2026-12-15: sshj 0.50.0 with BouncyCastle 1.87.** With BouncyCastle, both passed every check against OpenSSH 9.2: all key types, PTY, several channels on one connection, VNC through a tunnel, and keepalives. sshj references no classes that Android lacks; MINA references JMX and JAAS. sshj has plain blocking streams (a tunnel is directly an `RfbTransport`) and is smaller (246 KB of dex against 611 KB, before BouncyCastle). ~~MINA's advantage, a post-quantum hybrid key exchange, is a follow-up to watch in sshj.~~ **[v1.6]** sshj with BouncyCastle has one too (`mlkem768x25519-sha256`, OpenSSH 9.9 and later); MINA's sntrup761 reaches older servers. Results: `android/spikes/ssh/README.md` |
 | D5 | Terminal emulator | Termux `terminal-emulator` if the license is confirmed, else our own VT parser | Accepted [v1.3]: Termux library if execution plan task 0.2 confirms Apache-2.0, otherwise our own parser. **[v1.4] Resolved: own parser.** Task 0.2 could not confirm Apache-2.0 for Termux's libraries (R§18) |
 | D6 | Distribution | GitHub releases + F-Droid first; Play later without Shizuku | Amended [v1.3]: GitHub releases now; F-Droid once the repo is public (F-Droid only takes public open-source projects); Play later without Shizuku |
 | D7 | VNC implementation | own Kotlin RFB client (MIT); no GPL libraries | Accepted [v1.3] |
@@ -1072,6 +1075,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-15 | 1.6 | Correction to v1.5: sshj with BouncyCastle does offer a post-quantum hybrid key exchange (`mlkem768x25519-sha256`, negotiated with OpenSSH 10.0); the spike's OpenSSH 9.2 lacked it (section 12, D4). Section 12 library notes on the SSH service built in execution plan 4.3 to 4.5 and 4.8: the provider replacement, host-key rules, retry rules, the key format. Section 18: `bcutil`, and Apache MINA SSHD as a test-only dependency. |
 | 2026-12-15 | 1.5 | D4 decided after the spike (execution plan 4.1): sshj with BouncyCastle (R§22, SSH-01). Library notes added to section 12: tunnels as channel streams, keepalive set before connecting, the BouncyCastle provider on Android, no post-quantum key exchange in sshj yet. BouncyCastle (MIT), asn-one (Apache-2.0) and the SLF4J API (MIT) added to section 18. |
 | 2026-12-15 | 1.4 | Licence review (execution plan task 0.2) recorded in section 18 with primary-source links. sshj, MINA SSHD, the JSch fork, Shizuku API (MIT, not Apache-2.0), usb-serial-for-android, MediaPipe, bleak and Jazzer are confirmed compatible. Termux's terminal libraries could not be confirmed as Apache-2.0, so D5 resolves to our own VT parser (SSH-02), optionally borrowing from jackpal's Apache-2.0 emulator. Status line updated: the shared core and the desktop additions are being built. |
 | 2026-12-15 | 1.3 | Recorded decisions D1–D13 after a guided review with the user. All accepted as proposed except D6, which was amended (F-Droid once the repo is public). D4 is settled by execution plan task 4.1 and D5 by task 0.2. |

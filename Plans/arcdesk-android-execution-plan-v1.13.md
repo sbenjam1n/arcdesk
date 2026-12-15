@@ -1,9 +1,9 @@
 # ArcDesk for Android: Execution Plan
 
-Index Version: 1.12
+Index Version: 1.13
 Created: 2026-12-15
-Companion index: ~~`Plans/arcdesk-android-implementation-v1.4.md`~~ **[v1.12]** `Plans/arcdesk-android-implementation-v1.5.md` (D4 decided) **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
-Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9). **[v1.9]** Every pseudo-encoding and input path in the plan is done and exercised against real servers (3.6, 3.8 done), including Unicode clipboard and keyboard scancodes. **[v1.10]** Phase 0 is done: the core builds for Android too, a placeholder app builds an APK, and CI runs the Android host tests (Robolectric) and lint. **[v1.11]** Adaptive quality works on a link shaped in Docker (3.10 done): lossless on an open link, JPEG within 2.3 s at 3 Mbit/s, lossless again when the link recovers. **[v1.12]** Phase 4 has started: D4 is decided (sshj with BouncyCastle) after a spike against an SSH test container that CI now runs.
+Companion index: ~~`Plans/arcdesk-android-implementation-v1.4.md`~~ ~~**[v1.12]** `Plans/arcdesk-android-implementation-v1.5.md` (D4 decided)~~ **[v1.13]** `Plans/arcdesk-android-implementation-v1.6.md` (SSH notes; post-quantum correction) **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
+Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9). **[v1.9]** Every pseudo-encoding and input path in the plan is done and exercised against real servers (3.6, 3.8 done), including Unicode clipboard and keyboard scancodes. **[v1.10]** Phase 0 is done: the core builds for Android too, a placeholder app builds an APK, and CI runs the Android host tests (Robolectric) and lint. **[v1.11]** Adaptive quality works on a link shaped in Docker (3.10 done): lossless on an open link, JPEG within 2.3 s at 3 Mbit/s, lossless again when the link recovers. **[v1.12]** Phase 4 has started: D4 is decided (sshj with BouncyCastle) after a spike against an SSH test container that CI now runs. **[v1.13]** The SSH service is in the core (4.3, 4.4, 4.5, 4.8 done): one connection per host with reconnects, host-key checks, key generation and import, and VNC over SSH, tested in-process on the JVM and Android and against OpenSSH in CI.
 
 ---
 
@@ -197,7 +197,7 @@ As of 2026-12-15:
     - Keepalives noticed the frozen server in 12 s with both.
   - Android cost (D8 for minSdk 29, without Kotlin or the core): sshj 246 KB, MINA 611 KB. With BouncyCastle, 2.9 and 3.3 MB unshrunk, and at least 593 and 327 KB after R8. R8 lower bounds, because BouncyCastle loads classes by name.
     - Classes missing from Android's API: none for sshj with BouncyCastle. MINA with BouncyCastle references `javax.management` and `javax.security.auth.login`.
-  - Decision D4: sshj with BouncyCastle, for Android compatibility, plain blocking streams (a tunnel is directly an `RfbTransport`, 4.8) and size. MINA's one advantage, a post-quantum hybrid key exchange (sntrup761x25519-sha512, which only it negotiated), is a follow-up to watch in sshj.
+  - Decision D4: sshj with BouncyCastle, for Android compatibility, plain blocking streams (a tunnel is directly an `RfbTransport`, 4.8) and size. ~~MINA's one advantage, a post-quantum hybrid key exchange (sntrup761x25519-sha512, which only it negotiated), is a follow-up to watch in sshj.~~ **[v1.13] Corrected:** sshj with BouncyCastle offers `mlkem768x25519-sha256`, which OpenSSH 9.2 lacks; see the v1.13 snapshot.
   - Pitfalls for 4.3:
     - Keepalives must be set before `connect()`. Set afterwards, sshj's never start, and the frozen server went unnoticed for 40 s.
     - MINA's `putPublicKey` adds a length prefix, so fingerprints need `putRawPublicKey`.
@@ -209,6 +209,25 @@ As of 2026-12-15:
     - Rewriting a file by replacing it drops its executable bit.
   - Cleanup: removed a leftover container from the v1.8 TLS work (`tlsprobe`, port 5999).
   - App (placeholder for 5.1): a plain Activity that lists the core's encodings. The 3.8 MB debug APK contains the core classes. It has no backups and no device transfer (`allowBackup=false` and data-extraction rules that exclude everything; 5.10 keeps secrets on the phone), the INTERNET permission, and a placeholder vector icon.
+
+- **[v1.13]** As of 2026-12-15 (`/loop`, eleventh round):
+  - CI for v1.12 was green on all three jobs. On GitHub's runner the spike's sshj + BouncyCastle run passed 12/12 (4.2 confirmed), and the shaped-link test ran rather than skipped: JPEG after 2.4 s (Xvnc) and 2.6 s (x11vnc), lossless again after 8.2 s and 8.9 s, as on the Mac.
+  - Done: 4.3, 4.4, 4.5 and 4.8. The SSH service is in `javaMain` (`dev.arcdesk.core.ssh`), so the JVM and Android share it.
+    - `SshConnection`: one sshj connection. It checks host keys, sets keepalives before connecting, and opens shells (PTY, resize), commands and direct-tcpip tunnels. A tunnel is an `RfbTransport`, so VNC over SSH needs no local port.
+    - `SshHost`: one connection per host for every shell and tunnel. It reconnects with backoff (1 s doubling to 30 s, ±20%). It stops on failures that retrying cannot fix: a changed or declined host key, or a refused login.
+    - Host keys (`HostKeyCheck`, in `commonMain`): a known key connects; a key type not seen before asks, naming the keys already accepted; a different key of a known type is a hard block that never asks.
+    - `SshKeys` generates Ed25519 and ECDSA P-256 keys in OpenSSH's own format and imports OpenSSH, PEM, PKCS#8 and PuTTY keys, all behind the `SshKeyStorage` interface (5.10 adds the Keystore one). The passphrase is asked for only when a key is encrypted.
+    - `SshCrypto` puts the bundled BouncyCastle under "BC", replacing a different provider of that name, and adds it last so the platform's providers stay first.
+  - Tests:
+    - In-process: 9 connection and host tests and 5 key tests run against Apache MINA SSHD (test only), on the JVM and again under Robolectric. They cover two shells, an exec and a tunnel on one TCP connection; first use, a match and a changed key; a reconnect after the server restarts; and no retries after a changed key.
+    - Against OpenSSH 9.2 in Docker (`run-ssh-tests.sh`, now the CI step in place of the spike): fingerprints equal `ssh-keygen -l`; keys from `ssh-keygen` log in; `ssh-keygen -y` reads ArcDesk's generated keys, which log in; two bash shells, an exec and a 1920×1080 VNC frame from the localhost-only Xvnc over one TCP connection (checked with `ss`); reconnects after `pkill` of the session and after `docker pause`, with the freeze noticed in 7.9 s (keepalive every 2 s, 3 missed).
+  - Finding (corrects v1.12 and index v1.5): sshj 0.50.0 with BouncyCastle negotiates the post-quantum hybrid `mlkem768x25519-sha256` with OpenSSH 10.0 (Debian trixie) and with MINA's test server. OpenSSH 9.2 does not offer it, so the spike saw curve25519. Without BouncyCastle, sshj uses curve25519 (on JDK 17). MINA with BouncyCastle negotiated sntrup761x25519-sha512 with OpenSSH 10.0 in one run; the other closed during key exchange (not investigated). Recorded in the spike README's addendum, R12 and index v1.6.
+  - Build:
+    - BouncyCastle's three jars carry the same licence file; the app keeps one copy.
+    - Lint found a trust-all `X509TrustManager` in BouncyCastle's EST client (`bcpkix`, unused by sshj and ArcDesk). It is suppressed for that jar only, with the reason in `app/lint.xml`.
+    - TrulyRandom (Android 4.3 and older) is off in the core's lint.
+    - The debug APK grew from 3.8 MB to 15.6 MB, mostly unshrunk BouncyCastle. R8 and keep rules come with release builds.
+  - Test-harness lessons: Apache MINA's `SshServer` cannot be started twice, so a restart makes a new server on the same port. Lint's TrulyRandom check reads bytecode, so Kotlin's `@Suppress` does not reach it. Kotlin's incremental compiler once failed on the Android host test task; deleting `build/kotlin/compileAndroidHostTest` fixed it.
 
 ## Index Cross-Reference
 
@@ -419,17 +438,17 @@ Milestone M3. Exit: an interactive session works against Docker `sshd`; recorded
   - Compare sshj and Apache MINA SSHD on Ed25519 keys, local forwarding, keepalive, Android compatibility and API ergonomics.
   - Record the decision in R§22.
   - *Refs:* SSH-01, D4. *Depends:* 0.2, 0.3. *Done when:* D4 is decided, with notes. `PF` · Agent
-- [x] **4.2 SSH test container.** **[v1.12]** Done 2026-12-15: `android/testinfra/ssh` (OpenSSH 9.2 on the VNC test image, Xvnc on localhost only, per-run client keys). The Docker CI job brings it up and runs the spike's 12 checks with sshj and BouncyCastle (`run-ssh-spike.sh`).
+- [x] **4.2 SSH test container.** **[v1.12]** Done 2026-12-15: `android/testinfra/ssh` (OpenSSH 9.2 on the VNC test image, Xvnc on localhost only, per-run client keys). The Docker CI job brings it up and runs the spike's 12 checks with sshj and BouncyCastle (`run-ssh-spike.sh`). **[v1.13]** Confirmed on GitHub (12/12). CI now runs `run-ssh-tests.sh` (the core's SSH service) in its place; both scripts share `container.sh`.
   - `sshd` with password and key authentication, and a VNC server bound to localhost behind it.
   - *Depends:* 3.1. *Done when:* a CI job brings it up. `PF` · Agent
-- [ ] **4.3 SSH transport service.** **[v1.12]** Use sshj with BouncyCastle in `javaMain`, and avoid the pitfalls in the v1.12 snapshot: keepalive before connect, and BouncyCastle replacing Android's "BC" provider.
+- [x] **4.3 SSH transport service.** **[v1.13]** Done 2026-12-15: `SshConnection` and `SshHost` in `javaMain`; two shells, an exec and a tunnel share one TCP connection in-process and against OpenSSH. Reconnects after a dropped or frozen connection; see the v1.13 snapshot. **[v1.12]** Use sshj with BouncyCastle in `javaMain`, and avoid the pitfalls in the v1.12 snapshot: keepalive before connect, and BouncyCastle replacing Android's "BC" provider.
   - One connection per host, multiplexing shell sessions and local forwards.
   - Reconnect with backoff.
   - *Refs:* R§12. *Depends:* 4.1, 4.2. *Done when:* two shells and a forward share one connection in tests. `PF` · Agent
-- [ ] **4.4 Host-key verification.**
+- [x] **4.4 Host-key verification.** **[v1.13]** Done 2026-12-15: `HostKeyCheck` and `KnownHosts` (in-memory for now; the app persists them). Tests cover first use, a match, a new key type and a changed key, which blocks without asking and stops reconnecting. Fingerprints equal OpenSSH's.
   - Trust on first use, showing the fingerprint; a changed key is a hard block with an explanation.
   - *Refs:* SSH-07. *Depends:* 4.3. *Done when:* tests cover first use, a match and a mismatch. `PF` · Agent
-- [ ] **4.5 Key management abstraction.**
+- [x] **4.5 Key management abstraction.** **[v1.13]** Done 2026-12-15: `SshKeys` behind `SshKeyStorage`. Generated Ed25519 and ECDSA keys, in OpenSSH's format, are read by `ssh-keygen` and log in to OpenSSH; imported `ssh-keygen` keys (Ed25519 with and without a passphrase, ECDSA, RSA) log in.
   - Generate (Ed25519/ECDSA) and import keys, behind a storage interface.
   - The Android Keystore implementation comes in 5.10.
   - *Refs:* SSH-06. *Depends:* 4.3. *Done when:* key-based login works through the abstraction. `PF` · Agent
@@ -441,7 +460,7 @@ Milestone M3. Exit: an interactive session works against Docker `sshd`; recorded
   - Turn the cell grid into glyph quads, with font sizing from angular size (R§8.5 maths).
   - Shared logic only; the GL renderer comes in 5.7.
   - *Refs:* SSH-03. *Depends:* 4.6, 1.10. *Done when:* layout tests pass for several sizes. `PF` · Agent
-- [ ] **4.8 VNC over SSH.** **[v1.12]** Shown in the spike: `RfbClient` over an sshj direct-tcpip channel's streams decodes a full frame from the localhost-only Xvnc, with no local listening socket.
+- [x] **4.8 VNC over SSH.** **[v1.13]** Done 2026-12-15: `SshConnection.tunnel` gives `RfbClient` its transport; the integration test decodes a 1920×1080 frame from the localhost-only Xvnc over the same connection as two shells. Choosing SSH per host is the app's (5.9). **[v1.12]** Shown in the spike: `RfbClient` over an sshj direct-tcpip channel's streams decodes a full frame from the localhost-only Xvnc, with no local listening socket.
   - The VNC client connects through an automatic local forward.
   - *Refs:* SSH-08, R§12. *Depends:* 3.2, 4.3. *Done when:* an integration test reaches the localhost-only VNC server in 4.2. `PF` · Agent
 
@@ -711,7 +730,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 | R9 | Text legibility | MT-16 missed | 1.10, 5.2, 3.7 | Agent | Open |
 | R10 | Play Store policy | Play submission | 10.4, 13.5 | User | Open |
 | R11 | MediaProjection rules | 9.1 friction | 9.1 | Agent | Open |
-| R12 | Security of server data and credentials | fuzz crashes; secrets in logs | 3.11, 4.4, 5.10 **[v1.12]** (SSH tunnels are channel streams, not local ports other apps could reach; sshj has no post-quantum key exchange yet) | Agent | Open |
+| R12 | Security of server data and credentials | fuzz crashes; secrets in logs | 3.11, 4.4, 5.10 **[v1.12]** (SSH tunnels are channel streams, not local ports other apps could reach; ~~sshj has no post-quantum key exchange yet~~; **[v1.13]** sshj with BouncyCastle negotiates `mlkem768x25519-sha256` with OpenSSH 9.9 and later, curve25519 with older servers; a changed host key is a hard block) | Agent | Open |
 | R13 | Dongle signal integrity | 6.5 study verdict | 6.5, 12.4 | Agent + User | Open |
 | R14 | Add-on latency and alignment | MT-14 missed | 6.2, 6.3, 12.2 | Agent | Open |
 | R15 | Camera tracking quality with glasses on | MT-15 missed | 6.4, 12.3 | Agent | Open |
@@ -741,6 +760,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-15 | 1.13 | Done: 4.3 (SSH connection and per-host service with reconnects), 4.4 (host keys: trust on first use, hard block on change), 4.5 (key generation and import behind a storage interface) and 4.8 (VNC over an SSH tunnel). In-process tests on the JVM and under Robolectric; integration tests against OpenSSH replace the spike in CI. 4.2 confirmed on GitHub. Correction: sshj with BouncyCastle has a post-quantum key exchange (`mlkem768x25519-sha256`, with OpenSSH 10); companion index v1.6, R12. Build: BouncyCastle licence file, a narrow lint suppression for its EST client, TrulyRandom off. |
 | 2026-12-15 | 1.12 | Done: 4.1 (D4 = sshj with BouncyCastle; companion index v1.5) and 4.2 (SSH test container in CI). Spike: sshj and MINA SSHD, with and without BouncyCastle, against OpenSSH 9.2 (12 checks, including VNC through a tunnel and keepalives against a frozen server). Android cost and missing classes measured with D8 and R8. Findings: MINA has no Ed25519 without BouncyCastle; MINA references JMX and JAAS, which Android lacks; only MINA offers a post-quantum key exchange; keepalives must be set before connecting. CI for v1.11 was green, and the integration script now prints the adaptive summary. |
 | 2026-12-15 | 1.11 | Done: 3.10. `QualityController` and `AdaptiveQuality` pick lossless or JPEG quality from per-update throughput, with fence round trips as a guard. On a link shaped to 3 Mbit/s with `tc` in Docker, Xvnc and x11vnc go to JPEG quality 4 in 2.3 s and back to lossless 8–9 s after the link recovers. Throughput estimates are within 7% of the shaped rate. Findings: continuous updates use 2.9 of 3 Mbit/s, request and answer only 1.1. Docker Desktop's MTU of 65535 breaks `tc` shaping, so the container sets 1500. CI for v1.10 was green. Tests: 113 JVM, 60 Android host, 1 app; 12 integration tests per server. |
 | 2026-12-15 | 1.10 | Done: 0.3 and 0.4. The core builds for Android (AGP 9.5.3 KMP library plugin, minSdk 29, compileSdk 37) with shared Java code in `javaMain`; Gradle 9.9.4, Kotlin 2.5.0. Added `AndroidJpegDecoder` and a placeholder `app`. Under Robolectric, recorded sessions replay identically with Android's JPEG decoder, and the TLS tests pass with Conscrypt. Lint covers the core's Android code and refuses calls above minSdk. Findings: three JDK 9 APIs missing on Android in the TLS code; Robolectric's Conscrypt breaks the JDK's TLS. Tests: 102 JVM, 50 Android host, 1 app. |

@@ -74,8 +74,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Integration tests vs Xvnc, x11vnc, x0vncserver (execution plan 3.1, 3.8; rungs C-1/C-2)
         run: android/testinfra/vnc/run-integration.sh
-      - name: SSH test container with the chosen library, sshj + BouncyCastle (execution plan 4.1, 4.2)
-        run: SPIKE_BC=true android/testinfra/ssh/run-ssh-spike.sh sshj
+      - name: SSH service against OpenSSH (execution plan 4.3, 4.4, 4.5, 4.8)
+        run: android/testinfra/ssh/run-ssh-tests.sh
       - name: Keep the per-server results of a failed run
         if: failure()
         uses: actions/upload-artifact@v7
@@ -83,4 +83,4 @@ jobs:
           name: vnc-integration-results
           path: |
             android/build/vnc-it/
-            android/build/ssh-it/*.log
+            android/core/build/test-results/jvmTest/TEST-dev.arcdesk.core.ssh.*.xml
