@@ -1,9 +1,9 @@
 # ArcDesk for Android: Implementation Index
 
-Index Version: 1.3
+Index Version: 1.4
 Created: 2026-12-14
-Updated: 2026-12-14
-Status: Planning. Nothing is built yet.
+Updated: 2026-12-15
+Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status.
 Scope: an Android app that turns display glasses connected to a phone into a workspace of floating, head-anchored screens. Remote desktops over VNC are a first-class screen source.
 
 ---
@@ -452,7 +452,7 @@ Idea: run `arcdesk host` on the computer. It reuses desktop ArcDesk's virtual-di
 | ID | Requirement |
 |---|---|
 | SSH-01 | SSH library: sshj or Apache MINA SSHD, both Apache-2.0 (decision D4) |
-| SSH-02 | Terminal emulator: Termux `terminal-emulator` (Apache-2.0 per secondary sources, derived from Android Terminal Emulator [VERIFY its LICENSE.md]); or our own VT parser; xterm.js (MIT) in an offscreen WebView as a fallback (decision D5) |
+| SSH-02 | Terminal emulator: ~~Termux `terminal-emulator` (Apache-2.0 per secondary sources, derived from Android Terminal Emulator [VERIFY its LICENSE.md]); or~~ our own VT parser **[v1.4]** (Kotlin, in the shared core, tested on the JVM against recorded `vttest`/application output; may borrow from jackpal's Apache-2.0 Terminal Emulator for Android with attribution, never from Termux); xterm.js (MIT) in an offscreen WebView as a fallback (decision D5) |
 | SSH-03 | GPU text rendering: a glyph atlas with monospaced fonts, sized to the screen's angular size (section 8.5 maths) for crisp text |
 | SSH-04 | See-through-aware themes: black is transparent on the glasses. Offer a dark-grey background or an opacity setting |
 | SSH-05 | Several sessions, each its own floating screen; tabs within a screen; tmux-friendly |
@@ -605,12 +605,17 @@ ArcDesk is MIT. ✓ = compatible to bundle, ⚠ = compatible with conditions, �
 
 | Library | Use | License | Status |
 |---|---|---|---|
-| sshj | SSH client | Apache-2.0 | ✓ [VERIFY] |
-| Apache MINA SSHD | SSH client | Apache-2.0 | ✓ |
-| JSch (mwiede fork) | SSH client | BSD-style | ✓ [VERIFY] |
-| Termux `terminal-emulator` / `terminal-view` | terminal emulation | Apache-2.0 (app itself is GPLv3) | ✓ [VERIFY per-directory LICENSE.md] |
+| sshj | SSH client | Apache-2.0 | ✓ ~~[VERIFY]~~ **[v1.4]** confirmed: [LICENSE](https://github.com/hierynomus/sshj/blob/master/LICENSE) |
+| Apache MINA SSHD | SSH client | Apache-2.0 | ✓ **[v1.4]** [LICENSE.txt](https://github.com/apache/mina-sshd/blob/master/LICENSE.txt) |
+| JSch (mwiede fork) | SSH client | BSD-style | ✓ ~~[VERIFY]~~ **[v1.4]** confirmed: [LICENSE.txt](https://github.com/mwiede/jsch/blob/master/LICENSE.txt) (JSch 0.0.x was LGPL; later releases BSD-style) |
+| Termux `terminal-emulator` / `terminal-view` | terminal emulation | ~~Apache-2.0 (app itself is GPLv3)~~ **[v1.4]** unclear: the repo [LICENSE.md](https://github.com/termux/termux-app/blob/master/LICENSE.md) is "GPLv3 only", with an exception for the Terminal Emulator for Android code these libraries contain. There are no per-directory licence files and no source headers, and GitHub reports `NOASSERTION`. Termux's own changes in those directories are not shown to be Apache-2.0 | ~~✓ [VERIFY per-directory LICENSE.md]~~ **[v1.4]** ✗ do not bundle or copy (D5 resolved: own parser) |
+| **[v1.4]** Terminal Emulator for Android (jackpal) | terminal emulation, original upstream of Termux's libraries | Apache-2.0 ([repo](https://github.com/jackpal/Android-Terminal-Emulator), archived) | ✓ may borrow with attribution |
 | xterm.js | terminal in WebView | MIT | ✓ |
-| Shizuku API | elevated APIs | Apache-2.0 | ✓ [VERIFY] |
+| Shizuku API | elevated APIs | ~~Apache-2.0~~ **[v1.4]** MIT ([Shizuku-API LICENSE](https://github.com/RikkaApps/Shizuku-API/blob/master/LICENSE)); the Shizuku app itself is Apache-2.0 with naming restrictions | ✓ ~~[VERIFY]~~ **[v1.4]** confirmed |
+| **[v1.4]** usb-serial-for-android | L3/L4 serial adapters and the dongle | MIT ([LICENSE.txt](https://github.com/mik3y/usb-serial-for-android/blob/master/LICENSE.txt)); old forks are LGPL-2.1, so use upstream | ✓ |
+| **[v1.4]** MediaPipe (`tasks-vision`) | L6 camera head pose | Apache-2.0 ([LICENSE](https://github.com/google-ai-edge/mediapipe/blob/master/LICENSE)) | ✓ |
+| **[v1.4]** bleak | desktop BLE for the L5 clip-on sensor | MIT ([LICENSE](https://github.com/hbldh/bleak/blob/develop/LICENSE)) | ✓ |
+| **[v1.4]** Jazzer | fuzzing the RFB and SSH parsers | Apache-2.0 ([LICENSE](https://github.com/CodeIntelligenceTesting/jazzer/blob/main/LICENSE)) | ✓ (test only) |
 | scrcpy | reference for virtual displays and input injection | Apache-2.0 | ✓ (reference) |
 | Media3 / ExoPlayer | video | Apache-2.0 | ✓ |
 | FreeRDP | RDP (phase 7) | Apache-2.0 | ✓ [VERIFY Android build] |
@@ -750,7 +755,7 @@ All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
 | D2 | Minimum Android version | API 29 (Android 10); revisit after S5 | Accepted [v1.3] |
 | D3 | Graphics API | GLES 3.0 (simpler port, external textures); Vulkan only if pacing demands it | Accepted [v1.3] |
 | D4 | SSH library | sshj or Apache MINA SSHD; pick after a spike on Ed25519, forwarding and API ergonomics | Accepted [v1.3]: chosen by a short comparison (execution plan task 4.1) |
-| D5 | Terminal emulator | Termux `terminal-emulator` if the license is confirmed, else our own VT parser | Accepted [v1.3]: Termux library if execution plan task 0.2 confirms Apache-2.0, otherwise our own parser |
+| D5 | Terminal emulator | Termux `terminal-emulator` if the license is confirmed, else our own VT parser | Accepted [v1.3]: Termux library if execution plan task 0.2 confirms Apache-2.0, otherwise our own parser. **[v1.4] Resolved: own parser.** Task 0.2 could not confirm Apache-2.0 for Termux's libraries (R§18) |
 | D6 | Distribution | GitHub releases + F-Droid first; Play later without Shizuku | Amended [v1.3]: GitHub releases now; F-Droid once the repo is public (F-Droid only takes public open-source projects); Play later without Shizuku |
 | D7 | VNC implementation | own Kotlin RFB client (MIT); no GPL libraries | Accepted [v1.3] |
 | D8 | Gaze focus on by default? | yes, with an indicator and a lock toggle | Accepted [v1.3] |
@@ -1059,6 +1064,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-15 | 1.4 | Licence review (execution plan task 0.2) recorded in section 18 with primary-source links. sshj, MINA SSHD, the JSch fork, Shizuku API (MIT, not Apache-2.0), usb-serial-for-android, MediaPipe, bleak and Jazzer are confirmed compatible. Termux's terminal libraries could not be confirmed as Apache-2.0, so D5 resolves to our own VT parser (SSH-02), optionally borrowing from jackpal's Apache-2.0 emulator. Status line updated: the shared core and the desktop additions are being built. |
 | 2026-12-15 | 1.3 | Recorded decisions D1–D13 after a guided review with the user. All accepted as proposed except D6, which was amended (F-Droid once the repo is public). D4 is settled by execution plan task 4.1 and D5 by task 0.2. |
 | 2026-12-14 | 1.2 | Added section 25 (Development Without a Phone: scope, milestones M1–M7, phone choice, emulator notes), section 26 (Motion Sensor Access: Fallback Ladder L0–L7, failure modes F1–F6, selection logic) and section 27 (pluggable HeadTracker interface, multi-source fusion, shared `.adim` sample format, transports, desktop additions). Added principle P9, spikes S11–S15, phase 8, risks R13–R15, decisions D11–D13; annotated R1 and section 5 with the ladder. |
 | 2026-12-14 | 1.1 | Added section 24 (Development Environment and Tooling): WebAssembly Android emulation in Chrome assessed as unsuitable; Android Studio emulator with secondary displays, IMU replay and live `arcdesk imu-bridge`, wireless ADB, Kotlin Multiplatform shared core with an optional desktop-Chrome WebHID/WebGL harness. Added spikes S9–S10 and decision D10. |

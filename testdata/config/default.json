@@ -1,0 +1,52 @@
+{
+  "tracker": "auto",
+  "imu_axes": "",
+  "worn_threshold": 0.0,
+  "display_match": "SmartGlasses|RayNeo|TCL|XREAL|Air|nreal",
+  "fov_diagonal": 46.0,
+  "mode": "anchored",
+  "follow_threshold": 18.0,
+  "follow_speed": 2.5,
+  "recenter_pitch": true,
+  "predict_ms": 16.0,
+  "jitter_deg": 0.03,
+  "sharpen": 0.2,
+  "present": "auto",
+  "stereo": false,
+  "ipd_mm": 63.0,
+  "arrange": "auto",
+  "unmirror": true,
+  "control_host": "127.0.0.1",
+  "control_port": 7700,
+  "hotkeys": {
+    "recenter": "ctrl+alt+space",
+    "mode": "ctrl+alt+m",
+    "zoom_in": "ctrl+alt+=",
+    "zoom_out": "ctrl+alt+-",
+    "closer": "ctrl+alt+]",
+    "farther": "ctrl+alt+[",
+    "toggle": "ctrl+alt+h"
+  },
+  "buttons": {
+    "button": "recenter",
+    "wheel_double": "mode"
+  },
+  "screens": [
+    {
+      "name": "Screen 1",
+      "source": "virtual",
+      "width_px": 1920,
+      "height_px": 1080,
+      "hidpi": false,
+      "refresh": 60,
+      "yaw": 0.0,
+      "pitch": 0.0,
+      "roll": 0.0,
+      "distance": 1.6,
+      "width": 1.0,
+      "curvature": 0.0,
+      "opacity": 1.0,
+      "enabled": true
+    }
+  ]
+}

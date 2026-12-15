@@ -138,3 +138,54 @@ def test_golden_fixture_matches_python_filter():
     # and the filter learned the simulated gyro bias (0.4, -0.3, 0.2 deg/s)
     import math
     assert [round(math.degrees(b), 2) for b in expected[-1]["bias"]] == [0.4, -0.3, 0.2]
+
+
+def test_crosslang_fixture_is_what_the_writer_produces(tmp_path):
+    """testdata/recordings/crosslang.adim is also reproduced byte for byte by the Kotlin writer
+    (android/core FixtureTest), so files written by either language read back identically in both."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("make_golden", ROOT / "scripts" / "make_golden.py")
+    mg = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mg)
+    mg.CROSS = tmp_path / "c.adim"
+    mg.write_crosslang()
+    assert (tmp_path / "c.adim").read_bytes() == (ROOT / "testdata" / "recordings" / "crosslang.adim").read_bytes()
+    meta, frames = adim.read(ROOT / "testdata" / "recordings" / "crosslang.adim")
+    assert meta["device"] == "crosslang" and [f.kind for f in frames] == [1, 1, 4, 2, 3]
+
+
+def test_bridge_loopback_latency_mt13():
+    """MT-13 on loopback: a ping's round trip through the bridge stays under 10 ms at p95,
+    while samples stream at 500 Hz."""
+    import threading
+    br = ImuBridge("127.0.0.1", 0)
+    port = br.start()
+    stop = threading.Event()
+
+    def stream():
+        while not stop.is_set():
+            br.on_sample(ImuSample(gyro=(0.0, 0.0, 0.0), accel=(0.0, 9.8, 0.0), dt=0.002, t_host=0.0))
+            time.sleep(0.002)
+
+    try:
+        c = socket.create_connection(("127.0.0.1", port), timeout=2)
+        c.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+        threading.Thread(target=stream, daemon=True).start()
+        d = adim.Decoder()
+        rtts = []
+        for i in range(60):
+            t0 = time.monotonic_ns()
+            c.sendall(adim.encode_frame(adim.PING, 0, t0))
+            got = None
+            while got is None:
+                for f in d.feed(c.recv(65536)):
+                    if f.kind == adim.PONG and f.values[0] == t0:
+                        got = f
+            rtts.append((time.monotonic_ns() - t0) / 1e6)
+        rtts.sort()
+        p95 = rtts[int(0.95 * len(rtts)) - 1]
+        assert p95 < 10.0, rtts
+        c.close()
+    finally:
+        stop.set()
+        br.stop()

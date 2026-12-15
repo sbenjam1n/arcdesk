@@ -1,9 +1,9 @@
 # ArcDesk for Android: Execution Plan
 
-Index Version: 1.1
+Index Version: 1.2
 Created: 2026-12-15
-Companion index: `Plans/arcdesk-android-implementation-v1.3.md` **[v1.1]** (was v1.2), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
-Status: Not started. No tasks done.
+Companion index: `Plans/arcdesk-android-implementation-v1.4.md` **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
+Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot.
 
 ---
 
@@ -93,6 +93,11 @@ As of 2026-12-15:
 - No phone is available yet (Q-1).
 - Decisions D1 to D13 are proposed or open (Q-4).
 - **[v1.1]** Decisions D1 to D13 recorded on 2026-12-15 (task 0.1, R§22). All were accepted as proposed except D6, which was amended.
+- **[v1.2]** As of 2026-12-15 (overnight, agent working alone):
+  - Done: 0.2, 0.5, 1.1 to 1.7, 1.10, 2.1, 2.3. In progress: 0.3 (JVM core only), 0.4 (desktop and JVM jobs), 1.8 (simulated data only), 1.9, 2.2.
+  - `android/core` is a Kotlin Multiplatform module (JVM target) with 30 tests. It reproduces the desktop filter on the golden recording exactly: the worst quaternion component difference is 0.0 (MT-5).
+  - Desktop: `arcdesk record`, `--tracker replay:<file>` and `arcdesk imu-bridge` exist, with the ADIM spec in `docs/adim-format.md`. There are 34 desktop tests (MT-17).
+  - Found on the Mac: an Android SDK (platform 35, build-tools 36, emulator 35.4.9) and an x86_64 API 36 AVD (`Medium_Phone_API_36`) already exist; only the Android Studio app is missing. This may shrink Q-8 (see 0.6).
 
 ## Index Cross-Reference
 
@@ -119,26 +124,28 @@ Exit: decisions recorded, project skeleton builds, shared test data in place, em
   - Accept or amend D1 (repo layout `android/`), D2 (minSdk 29), D3 (GLES 3.0), D6 (distribution), D7 (own RFB client), D8 (gaze focus default), D10 (Kotlin Multiplatform core), D11 (pluggable trackers), D12 (one sample format) and D13 (L5 before L4).
   - Update the index's decision table (R§22) in a version bump.
   - *Refs:* R§22. *Depends:* Q-4. *Done when:* each decision shows Accepted or Amended in R§22. `PF` · User + Agent
-- [ ] **0.2 License review (S7).**
+- [x] **0.2 License review (S7).** **[v1.2]** Done 2026-12-15. Every library has a primary-source link in R§18 (index v1.4).
+  - Shizuku API is MIT, not Apache-2.0. usb-serial-for-android is MIT upstream; its old forks are LGPL. The rest are as expected.
+  - Termux's `terminal-emulator`/`terminal-view` could **not** be confirmed as Apache-2.0. The repo licence is "GPLv3 only", with an exception for the jackpal code inside; there are no per-directory licence files and no source headers. So D5 resolves to our own VT parser (affects 4.x terminal tasks), optionally borrowing from jackpal's Apache-2.0 emulator with attribution.
   - Confirm licences from primary sources for: sshj, Apache MINA SSHD, the JSch fork, Termux `terminal-emulator`/`terminal-view`, the Shizuku API, usb-serial-for-android, MediaPipe `tasks-vision`, bleak and Jazzer.
   - Record links in R§18.
   - *Refs:* R§18, P4, R6. *Done when:* every ✓ in R§18 has a primary-source link and no GPL code is planned for the app. `PF` · Agent
-- [ ] **0.3 Gradle project skeleton in `android/`.**
+- [ ] **0.3 Gradle project skeleton in `android/`.** **[v1.2]** In progress: `android/` builds with the Gradle 9.4 wrapper, Kotlin 2.3.0 and JDK 17. `core` has the JVM target and `./gradlew :core:jvmTest` passes. The `android` target, `app` and `testinfra` come next; the local SDK is enough to add them.
   - `core`: Kotlin Multiplatform with `commonMain`, `jvm` and `android` targets; `wasmJs` deferred to 13.6.
   - `app`: Android application.
   - `testinfra`: Docker files for the VNC and SSH servers.
   - Use the current Kotlin and AGP versions.
   - *Refs:* R§4, R§24.3, D1, D10. *Depends:* 0.1. *Done when:* `./gradlew check` passes on the Mac with placeholder tests. `PF` · Agent
-- [ ] **0.4 Continuous integration.**
+- [ ] **0.4 Continuous integration.** **[v1.2]** In progress: `.github/workflows/ci.yml` runs the desktop pytest + pyflakes job and the Kotlin JVM tests. Linux only, one Python version, concurrency-cancelled to save metered minutes. Android unit tests are added with the `app` module.
   - A GitHub Actions workflow runs the desktop `pytest`, the Kotlin JVM tests and the Android unit tests.
   - Docker service jobs come in 3.1 and 4.2.
   - Keep it cheap: the repo is private and minutes are metered.
   - *Depends:* 0.3. *Done when:* a pull request shows all three suites green. `PF` · Agent
-- [ ] **0.5 Shared test data.**
+- [x] **0.5 Shared test data.** **[v1.2]** Done 2026-12-15. Everything is in `testdata/` (see its README): the RayNeo IMU and INFO frames (`rayneo/*.hex`), desktop config files (`config/`), the golden recording and filter outputs (`recordings/`, `golden/`) and a cross-language ADIM fixture. Both the Python and the Kotlin tests read them.
   - Move the captured RayNeo frames (IMU and INFO) from `tests/test_core.py` into `testdata/` files.
   - Both the Python and the Kotlin tests read the same files.
   - *Refs:* R§5. *Done when:* the desktop tests still pass (24) and a Kotlin test reads the same fixtures. `PF` · Agent
-- [ ] **0.6 Android Studio and emulator on the Mac.**
+- [ ] **0.6 Android Studio and emulator on the Mac.** **[v1.2]** Finding: the SDK, emulator 35.4.9 and an x86_64 API 36 AVD already exist (`~/Library/Android/sdk`, `~/.android/avd/Medium_Phone.avd`); only the Studio app is absent. A secondary display can probably be added to that AVD from the command line. Booting it is left for the user to OK, since Q-8 is still open.
   - Install Android Studio and create an x86_64 AVD (API 34 or 35).
   - Add a secondary display (Extended controls → Displays).
   - Confirm Intel Mac host support (R§25.7).
@@ -148,38 +155,38 @@ Exit: decisions recorded, project skeleton builds, shared test data in place, em
 
 Milestone M1. All code is in `core/commonMain`, tested on the JVM. Exit: rung C-0 passes and metric MT-5 is met.
 
-- [ ] **1.1 3D math.**
+- [x] **1.1 3D math.** **[v1.2]** Done: `Math3d.kt` (Vec3, Quat, Mat4, column-major export for GL); desktop math tests ported.
   - Vec3, Quat and Mat4: a port of `arcdesk/math3d.py`, with tests mirroring the desktop ones (quaternion vs matrix, yaw/pitch/roll).
   - *Refs:* R§5. *Depends:* 0.3. *Done when:* ported math tests pass. `PF` · Agent
-- [ ] **1.2 RayNeo protocol.**
+- [x] **1.2 RayNeo protocol.** **[v1.2]** Done: `RayNeoParser` in `Glasses.kt`. The real fixtures decode to the desktop values (accel, temperature 22.84, proximity 468, firmware "Feb 18 2025"). Wraparound, buttons and worn detection are tested.
   - Parse IMU frames (type 0x65) and acks/events (type 0xC8, with the notify-code table).
   - Build the commands: info, IMU on/off, 3D/2D, 60/120 Hz.
   - Handle tick wraparound.
   - *Refs:* R§5. *Depends:* 0.5, 1.1. *Done when:* the shared fixtures decode to the same values as the Python tests (accel, gyro, firmware "Feb 18 2025"). `PF` · Agent
-- [ ] **1.3 XREAL protocol (experimental).**
+- [x] **1.3 XREAL protocol (experimental).** **[v1.2]** Done: `XrealProtocol` plus a table-driven CRC-32 (checked against the standard `123456789` vector); round trip mirrors the desktop test.
   - Build commands (`AA` header, CRC-32, length, msgid) and parse IMU packets (signature, ns timestamp, i24 axes with multiplier/divisor).
   - *Refs:* R§5. *Depends:* 1.1. *Done when:* the round-trip test mirrors the desktop one. `PF` · Agent
-- [ ] **1.4 Shared sample format (`.adim`).**
+- [x] **1.4 Shared sample format (`.adim`).** **[v1.2]** Done: spec in `docs/adim-format.md`, with Python (`arcdesk/adim.py`) and Kotlin (`Adim.kt`) implementations. Clock, ping and pong frames were added for the bridge. Unknown kinds are skipped. The Kotlin writer reproduces the Python-written `testdata/recordings/crosslang.adim` byte for byte.
   - Binary reader/writer and a JSON-lines variant.
   - A written spec in `docs/adim-format.md`, used by both languages.
   - *Refs:* R§27.3, D12. *Depends:* 1.1. *Done when:* a Kotlin-written file and a Python-written file (2.1) read back identically in both languages. `PF` · Agent
-- [ ] **1.5 Tracker interface.**
+- [x] **1.5 Tracker interface.** **[v1.2]** Done: `HeadTracker`, `TrackerOutput` (Imu, Orientation, Position, Event), `Capability`, `AxisMap`, `ReplayTracker` (`Tracking.kt`). Replay keeps the original sample intervals; pacing to real time is the caller's job.
   - `HeadTracker`, `TrackerSample` (Imu, Orientation, Position), capabilities and status, plus `ReplayTracker` for `.adim` files.
   - *Refs:* R§27.1, D11. *Depends:* 1.4. *Done when:* a replay emits samples with the original timing. `PF` · Agent
-- [ ] **1.6 Fusion port.**
+- [x] **1.6 Fusion port.** **[v1.2]** Done: `OrientationFilter` in `Fusion.kt`. Tests cover yaw integration, gravity correction, initial alignment (also via golden data), bias learning and prediction. The jitter dead zone lives in the pose controller, as on desktop.
   - Port the Mahony filter, rest-time gyro-bias learning, prediction (`predict_ms`) and the jitter dead zone from `arcdesk/fusion.py`.
   - *Refs:* R§5. *Depends:* 1.1, 1.5. *Done when:* ported tests pass (yaw integration, gravity-correction sign, initial alignment, bias learning, prediction). `PF` · Agent
-- [ ] **1.7 Pose port.**
+- [x] **1.7 Pose port.** **[v1.2]** Done: `PoseController` (anchored, follow, locked, deferred recentering, dead zone) and `axesFromPoses`, with the desktop pose, follow and axis tests ported.
   - Anchored, follow and locked modes; recentering; the `imu_axes` remap and the two-pose axis calibration maths (`axes_from_poses`).
   - *Refs:* R§5. *Depends:* 1.6. *Done when:* ported pose, follow and axis tests pass. `PF` · Agent
-- [ ] **1.8 Golden tests against the Python implementation.**
+- [ ] **1.8 Golden tests against the Python implementation.** **[v1.2]** Simulated half done: `scripts/make_golden.py` writes an 11 s recording (still, a look-around, still; gyro bias and noise). The Kotlin filter matches the Python output at all 551 checkpoints with a worst difference of 0.0, so MT-5 holds. CI fails if the Python filter drifts from the committed outputs. The real recordings wait on 2.6.
   - Run the same recordings through the Python and Kotlin filters and compare orientation per sample.
   - Use simulator-generated recordings first, then the real ones from 2.6.
   - *Refs:* R§25.3. *Depends:* 1.6, 1.7, 2.1. *Done when:* MT-5 is met on every recording. `PF` · Agent
-- [ ] **1.9 Config model.**
+- [ ] **1.9 Config model.** **[v1.2]** In progress: `Config`/`ScreenConfig` (kotlinx.serialization) parse the desktop `config.json` (fixtures in `testdata/config/`); presets ported; unknown keys ignored. Pending: new source strings, workspaces, Android-only fields round-trip.
   - Settings, screens, presets and workspaces using desktop key names, plus the new source strings (`vnc:`, `ssh:`, `web:`, `video:`, `mirror`, `app:`, `test`).
   - *Refs:* R§17. *Depends:* 0.3. *Done when:* a desktop `config.json` parses, and Android-only fields round-trip. `PF` · Agent
-- [ ] **1.10 Screen geometry.**
+- [x] **1.10 Screen geometry.** **[v1.2]** Done: `Geometry.screenMesh`, `ScreenConfig.model()` placement, and `Resolution.ideal` (48 px/deg, multiple of 8, clamped), with a table-driven test (default screen → 1664×936, "big" → 2552×1432).
   - Curved-mesh generation, placement maths, and the angular-size → ideal-remote-resolution helper (about 48 px per degree).
   - *Refs:* R§6, R§8.5. *Depends:* 1.1. *Done when:* the mesh test matches desktop curvature, and the resolution helper has table-driven tests. `PF` · Agent
 - [ ] **1.11 Multi-source fusion scaffolding.**
@@ -191,13 +198,13 @@ Milestone M1. All code is in `core/commonMain`, tested on the JVM. Exit: rung C-
 
 All work here is in the existing Python package and is phone-free. Exit: real recordings exist and the IMU bridge streams.
 
-- [ ] **2.1 `arcdesk record`.**
+- [x] **2.1 `arcdesk record`.** **[v1.2]** Done: binary `.adim` or text `.jsonl` output, with clock frames every second and tracker metadata. Tested with the simulator; the real glasses wait on 2.5.
   - Record the glasses' IMU to `.adim`, with `--seconds`.
   - *Refs:* R§27.5. *Depends:* 1.4 (spec). *Done when:* a recording replays in both the Python and Kotlin readers; unit test added. `PF` `MAC` · Agent
-- [ ] **2.2 `--tracker replay:<file>`.**
+- [ ] **2.2 `--tracker replay:<file>`.** **[v1.2]** Replay tracker done (`arcdesk/devices/replay.py`: real-time pacing, loop, speed) and tested. The renderer snapshot test across two runs is pending.
   - Replay recordings through the desktop renderer.
   - *Refs:* R§27.4. *Depends:* 2.1. *Done when:* a replayed session renders identically across two runs (snapshot test). `PF` · Agent
-- [ ] **2.3 `arcdesk imu-bridge`.**
+- [x] **2.3 `arcdesk imu-bridge`.** **[v1.2]** Done: `arcdesk/bridge.py`, TCP 127.0.0.1:7701 by default, warns when listening beyond localhost. Sends the header, IMU frames and clock frames; answers pings with pongs. Loopback round trip measured p50 0.05 ms and p95 0.08 ms with a test asserting under 10 ms; the Mac-to-emulator measurement is in 5.x.
   - Stream live `.adim` frames over TCP (default port 7701), with a ping-based clock-offset exchange.
   - *Refs:* R§27.4. *Depends:* 2.1. *Done when:* a local socket test passes and MT-13 is met on loopback. `PF` `MAC` · Agent
 - [ ] **2.4 Spike S4: macOS per-display VNC ports.**
@@ -520,7 +527,7 @@ Scope is set by 7.1. If L0 works, 12.2 and 12.3 remain valuable as other-glasses
 | MT-2 | Glasses render rate | ≥112 fps median at 120 Hz mode (60 Hz fallback: ≥58) | in-app frame timing on the real path | R§19, R2 | not measured |
 | MT-3 | Render time per frame (GPU) | ≤4 ms on a recent flagship | GPU timer queries | R§19 | not measured |
 | MT-4 | Drift at rest after warm start | ≤0.5° per minute of yaw with saved bias | 10-minute still recording | R§5 | not measured |
-| MT-5 | Kotlin vs Python filter agreement | ≤0.01° per sample on every golden recording | golden tests (1.8) | R§25.3 | not measured |
+| MT-5 | Kotlin vs Python filter agreement | ≤0.01° per sample on every golden recording | golden tests (1.8) | R§25.3 | ~~not measured~~ **[v1.2]** met on the simulated recording (max difference 0.0); real recordings pending |
 | MT-6 | VNC update rate, 1080p text work over Wi-Fi | 30–60 updates/s | client metrics (3.10) | R§19 | not measured |
 | MT-7 | VNC input-to-update latency on the LAN | ≤80 ms median | Fence round-trip + timestamped echo test | R§19, R8 | not measured |
 | MT-8 | Three 1080p remote screens | glasses render rate stays within MT-2 | 8.6 session | R§19 | not measured |
@@ -528,11 +535,11 @@ Scope is set by 7.1. If L0 works, 12.2 and 12.3 remain valuable as other-glasses
 | MT-10 | Terminal scrolling | full glasses frame rate while scrolling | frame timing during `yes` / `htop` | R§19 | not measured |
 | MT-11 | Battery life with glasses and one VNC host | ≥2 h | 7.5, 8.5 | R§19, R3 | not measured |
 | MT-12 | Thermal | ≥60 Hz sustained for 60 min | 7.5, 8.5 | R§19, R3 | not measured |
-| MT-13 | IMU bridge latency (Mac → emulator) | ≤10 ms p95 | timestamped echo through the bridge | R§27.4 | not measured |
+| MT-13 | IMU bridge latency (Mac → emulator) | ≤10 ms p95 | timestamped echo through the bridge | R§27.4 | ~~not measured~~ **[v1.2]** loopback 0.08 ms p95; the emulator path waits on 5.x |
 | MT-14 | L5 add-on latency and rate | ≤20 ms p95, ≥150 Hz | device vs host timestamps | R§26.2, R14 | not measured |
 | MT-15 | Yaw drift with camera correction | ≤1° per 10 min | 10-minute session with L6 on | R§26.5, R15 | not measured |
 | MT-16 | Text legibility | 12 pt remote text readable at default screen size and distance | structured reading test with the glasses | R§8.5, R9 | not measured |
-| MT-17 | Desktop regression | desktop unit tests pass (24 at plan start) | CI (0.4) | — | 24 passing |
+| MT-17 | Desktop regression | desktop unit tests pass (24 at plan start) | CI (0.4) | — | ~~24 passing~~ **[v1.2]** 34 passing |
 
 ## 15. Curriculum Ladder
 
@@ -590,8 +597,8 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 | Q-5 | Allow turning on macOS Screen Sharing temporarily for tests (restored afterwards) | User | 2.4, 3.9, 3.14 | Open |
 | Q-6 | Get a pass-through charging adapter that supports DisplayPort Alt Mode and USB data | User | 7.6 | Open |
 | Q-7 | Optional: find an XREAL owner to run `arcdesk probe` and `arcdesk calibrate` | community | XREAL verification | Open |
-| Q-8 | Allow installing Android Studio and the emulator on the Mac (large download) | User | 0.6, phase 5 | Open |
-| Q-9 | Decide whether to commit and push the `Plans/` documents to the GitHub repo | User | sharing the plan | Open |
+| Q-8 | Allow installing Android Studio and the emulator on the Mac (large download) | User | 0.6, phase 5 | Open. **[v1.2]** The SDK, emulator and an API 36 AVD are already installed. What's still needed is the OK to boot the emulator; Studio itself is optional. |
+| Q-9 | Decide whether to commit and push the `Plans/` documents to the GitHub repo | User | sharing the plan | ~~Open~~ **[v1.2]** Done: pushed under the user's overnight instruction to push to the repo as needed |
 
 ---
 
@@ -599,6 +606,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-15 | 1.2 | Overnight progress (agent alone). Done: 0.2 (licence review, index v1.4; D5 resolves to our own VT parser), 0.5, 1.1–1.7, 1.10, 2.1, 2.3. In progress: 0.3, 0.4, 1.8 (simulated golden data; MT-5 met with zero difference), 1.9, 2.2. MT-13 measured on loopback; MT-17 is now 34 tests. Found an existing Android SDK, emulator and AVD on the Mac (0.6, Q-8). Q-9 done. Companion index reference updated to v1.4. |
 | 2026-12-15 | 1.1 | Decisions D1–D13 recorded after a guided review (index v1.3): task 0.1 done, Q-4 done. D6 amendment propagated to 13.5. Companion index reference updated to v1.3. |
 | 2026-12-15 | 1.0 | Created from the companion index v1.2. Phases 0–13 with 101 tasks, ordered phone-free first (R§25); VNC core as phase 3 with multi-screen as an exit criterion; first hardware session as phase 7 with the fallback ladder (R§26) behind it. Metrics MT-1–MT-17, curriculum ladder C-0–C-10, risk register (R1–R15 plus XR-1–XR-5), collaborator queue Q-1–Q-9. |
 

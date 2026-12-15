@@ -3,6 +3,7 @@
 
   testdata/recordings/sim_golden.adim     deterministic simulated head motion (bias + noise)
   testdata/golden/sim_golden.filter.jsonl  what arcdesk.fusion makes of it, every 10th sample
+  testdata/recordings/crosslang.adim       a few frames the Kotlin writer must reproduce byte for byte
 
 The Android core's golden test (android/core) must reproduce the .jsonl from the .adim.
 tests/test_adim.py fails if the Python filter no longer matches the committed .jsonl:
@@ -40,7 +41,26 @@ def filter_outputs(frames):
                    "bias": list(f.bias), "calibrated": st.calibrated, "at_rest": st.at_rest}
 
 
+CROSS = ROOT / "testdata" / "recordings" / "crosslang.adim"
+
+
+def crosslang_frames():
+    """A tiny, fully specified stream that the Kotlin writer must reproduce byte for byte."""
+    yield adim.IMU, 2_000_000, (0.01, -0.02, 0.03, 0.1, 9.8, -0.2)
+    yield adim.IMU, 4_000_000, (0.5, 0.25, -0.125, 0.0, 9.80665, 0.0)
+    yield adim.CLOCK, 4_000_000, (1_234_567_890_123,)
+    yield adim.ORIENTATION, 6_000_000, (1.0, 0.0, 0.0, 0.0, 0.75)
+    yield adim.POSITION, 6_000_000, (0.01, -0.02, 0.5, 0.5)
+
+
+def write_crosslang() -> None:
+    with adim.Writer(CROSS, {"device": "crosslang"}) as w:
+        for kind, t, vals in crosslang_frames():
+            w.write(kind, t, *vals)
+
+
 def main() -> None:
+    write_crosslang()
     REC.parent.mkdir(parents=True, exist_ok=True)
     GOLD.parent.mkdir(parents=True, exist_ok=True)
     meta = {"device": "simulated (golden)", "generator": "arcdesk.devices.sim.generate",
