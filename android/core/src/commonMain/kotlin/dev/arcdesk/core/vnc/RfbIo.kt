@@ -11,7 +11,32 @@ interface RfbTransport {
     fun close()
 }
 
-class RfbException(message: String) : Exception(message)
+open class RfbException(message: String, cause: Throwable? = null) : Exception(message, cause)
+
+/**
+ * The server's TLS certificate is not trusted: not pinned, and not valid for the system's trust store.
+ * The app shows [sha256] (and [subject]) and, if the user accepts it, reconnects with it pinned.
+ */
+class UntrustedCertificateException(val sha256: String, val subject: String) :
+    RfbException("the server's certificate is not trusted (SHA-256 $sha256, $subject)")
+
+/**
+ * The server offers TLS only without a certificate (VeNCrypt TLS* subtypes), which cannot prove who
+ * it is and which neither the JVM nor Android supports. The app may reconnect without TLS, if the
+ * user allows unencrypted connections to this server.
+ */
+class AnonymousTlsOnlyException(val offered: List<Int>) :
+    RfbException("the server offers only anonymous TLS (${offered.joinToString { VeNCrypt.name(it) }}), which cannot prove its identity; give it a certificate (X509 subtypes)")
+
+/** Upgrades a connected transport to TLS, verifying the server (VeNCrypt X509 subtypes, index VNC-04). */
+fun interface TlsUpgrade {
+    fun upgrade(transport: RfbTransport): RfbTransport
+}
+
+/** Serializes writes: the reader thread answers fences while the input thread sends events. */
+expect class SendLock() {
+    fun <T> locked(block: () -> T): T
+}
 
 /** Hard limits on server-controlled sizes. */
 object RfbLimits {
@@ -42,7 +67,10 @@ class ByteArrayInput(private val data: ByteArray, private var pos: Int = 0, priv
     }
 }
 
-class RfbReader(private val t: RfbTransport) : ByteInput {
+class RfbReader(private var t: RfbTransport) : ByteInput {
+    /** Continue on another transport (after a TLS upgrade); nothing is buffered, so nothing is lost. */
+    internal fun switchTo(transport: RfbTransport) { t = transport }
+
     var bytesRead = 0L
         private set
 
@@ -140,6 +168,22 @@ object SecurityType {
     const val TIGHT = 16
     const val VENCRYPT = 19
     const val ARD = 30
+}
+
+/** VeNCrypt subtypes. TLS* use anonymous TLS (no server authentication); X509* use certificates. */
+object VeNCrypt {
+    const val PLAIN = 256
+    const val TLS_NONE = 257
+    const val TLS_VNC = 258
+    const val TLS_PLAIN = 259
+    const val X509_NONE = 260
+    const val X509_VNC = 261
+    const val X509_PLAIN = 262
+
+    fun name(t: Int) = when (t) {
+        PLAIN -> "Plain"; TLS_NONE -> "TLSNone"; TLS_VNC -> "TLSVnc"; TLS_PLAIN -> "TLSPlain"
+        X509_NONE -> "X509None"; X509_VNC -> "X509Vnc"; X509_PLAIN -> "X509Plain"; else -> "subtype $t"
+    }
 }
 
 /** RFB pixel format (16 bytes on the wire). */

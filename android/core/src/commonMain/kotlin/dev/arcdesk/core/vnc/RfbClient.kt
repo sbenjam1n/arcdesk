@@ -31,7 +31,7 @@ enum class DesktopSizeStatus(val code: Int) {
 }
 
 class RfbClient(
-    private val transport: RfbTransport,
+    private var transport: RfbTransport,
     /** Asked only if the server requires VNC Authentication; null = no password available. */
     private val password: () -> String? = { null },
     private val shared: Boolean = true,
@@ -47,8 +47,23 @@ class RfbClient(
     private val offerContinuousUpdates: Boolean = true,
     /** Largest framebuffer accepted from the server (it is untrusted); see [RfbLimits.MAX_PIXELS]. */
     private val maxPixels: Long = RfbLimits.MAX_PIXELS,
+    /** TLS for VeNCrypt; with it, VeNCrypt is preferred over unencrypted security types. */
+    private val tls: TlsUpgrade? = null,
+    /** User name, asked only for VeNCrypt X509Plain. */
+    private val username: () -> String? = { null },
+    /** Refuse to connect without encryption. */
+    private val requireEncryption: Boolean = false,
 ) {
     private val r = RfbReader(transport)
+    private val sendLock = SendLock()
+    private fun send(b: ByteArray) = sendLock.locked { transport.write(b) }
+
+    /** The connection is encrypted (VeNCrypt with TLS). */
+    var encrypted = false
+        private set
+    /** The VeNCrypt subtype in use, if any (see [VeNCrypt]). */
+    var vencryptSubtype: Int? = null
+        private set
 
     var preferred: List<Int> = preferred
         private set
@@ -111,10 +126,20 @@ class RfbClient(
 
     // ------------------------------------------------------------------ handshake
 
+    /** Version, security and initialisation. On any failure the connection is closed before the exception propagates. */
     fun handshake() {
+        try {
+            handshakeSteps()
+        } catch (e: Throwable) {
+            runCatching { transport.close() }
+            throw e
+        }
+    }
+
+    private fun handshakeSteps() {
         negotiateVersion()
         negotiateSecurity()
-        transport.write(byteArrayOf(if (shared) 1 else 0))          // ClientInit
+        send(byteArrayOf(if (shared) 1 else 0))          // ClientInit
         val w = r.u16()
         val h = r.u16()
         serverPixelFormat = PixelFormat.read(r)
@@ -137,7 +162,7 @@ class RfbClient(
             srvMinor == 7 -> 7
             else -> 3                               // 3.3, and 3.5 / 3.4 variants behave as 3.3
         }
-        transport.write("RFB 003.00$minor\n".encodeToByteArray())
+        send("RFB 003.00$minor\n".encodeToByteArray())
     }
 
     private fun negotiateSecurity() {
@@ -145,27 +170,64 @@ class RfbClient(
         if (minor == 3) {
             type = r.s32()
             if (type == SecurityType.INVALID) throw RfbException("server refused the connection: ${r.string(latin1 = true)}")
+            if (requireEncryption) throw RfbException("the server speaks RFB 3.3, which has no encrypted security types")
         } else {
             val n = r.u8()
             if (n == 0) throw RfbException("server refused the connection: ${r.string(latin1 = true)}")
             val offered = (0 until n).map { r.u8() }
             type = when {
+                tls != null && SecurityType.VENCRYPT in offered -> SecurityType.VENCRYPT
+                requireEncryption -> throw RfbException("no encrypted security type " +
+                    (if (tls == null) "available (no TLS configured)" else "offered (server offers ${offered.joinToString()})"))
                 SecurityType.NONE in offered -> SecurityType.NONE
                 SecurityType.VNC_AUTH in offered -> SecurityType.VNC_AUTH
                 else -> throw RfbException("no supported security type (server offers ${offered.joinToString()})")
             }
-            transport.write(byteArrayOf(type.toByte()))
+            send(byteArrayOf(type.toByte()))
         }
         securityType = type
         when (type) {
             SecurityType.NONE -> if (minor == 8) checkSecurityResult()
-            SecurityType.VNC_AUTH -> {
-                val challenge = r.bytes(16)
-                val pw = password() ?: throw RfbException("the server needs a VNC password")
-                transport.write(Des.vncResponse(pw, challenge))
-                checkSecurityResult()
-            }
+            SecurityType.VNC_AUTH -> { vncAuthentication(); checkSecurityResult() }
+            SecurityType.VENCRYPT -> { veNCrypt(); checkSecurityResult() }
             else -> throw RfbException("unsupported security type $type")
+        }
+    }
+
+    private fun vncAuthentication() {
+        val challenge = r.bytes(16)
+        val pw = password() ?: throw RfbException("the server needs a VNC password")
+        send(Des.vncResponse(pw, challenge))
+    }
+
+    /** VeNCrypt 0.2 (index VNC-04): version, subtype, then TLS with a certificate, then the inner authentication. */
+    private fun veNCrypt() {
+        val major = r.u8()
+        val minorV = r.u8()
+        if (major != 0 || minorV < 2) { send(byteArrayOf(0, 0)); throw RfbException("unsupported VeNCrypt version $major.$minorV") }
+        send(byteArrayOf(0, 2))
+        if (r.u8() != 0) throw RfbException("the server refused VeNCrypt 0.2")
+        val n = r.u8()
+        val offered = (0 until n).map { r.u32().toInt() }
+        // the server's order is its preference; only the certificate (X509) subtypes are taken
+        val subtype = offered.firstOrNull { it in VeNCrypt.X509_NONE..VeNCrypt.X509_PLAIN }
+            ?: throw if (offered.any { it in VeNCrypt.TLS_NONE..VeNCrypt.TLS_PLAIN }) AnonymousTlsOnlyException(offered)
+                     else RfbException("no supported VeNCrypt subtype (server offers ${offered.joinToString { VeNCrypt.name(it) }})")
+        send(RfbWriter().s32(subtype).toByteArray())
+        if (r.u8() == 0) throw RfbException("the server refused TLS")
+        val secure = tls!!.upgrade(transport)
+        sendLock.locked { transport = secure }
+        r.switchTo(secure)
+        encrypted = true
+        vencryptSubtype = subtype
+        when (subtype) {
+            VeNCrypt.X509_NONE -> {}
+            VeNCrypt.X509_VNC -> vncAuthentication()
+            VeNCrypt.X509_PLAIN -> {
+                val user = (username() ?: throw RfbException("the server needs a user name")).encodeToByteArray()
+                val pw = (password() ?: throw RfbException("the server needs a password")).encodeToByteArray()
+                send(RfbWriter().s32(user.size).s32(pw.size).bytes(user).bytes(pw).toByteArray())
+            }
         }
     }
 
@@ -195,21 +257,21 @@ class RfbClient(
     fun setPixelFormat(pf: PixelFormat) {
         val w = RfbWriter().u8(0).pad(3)
         pf.write(w)
-        transport.write(w.toByteArray())
+        send(w.toByteArray())
     }
 
     fun setEncodings(encodings: List<Int>) {
         val w = RfbWriter().u8(2).pad(1).u16(encodings.size)
         encodings.forEach { w.s32(it) }
-        transport.write(w.toByteArray())
+        send(w.toByteArray())
     }
 
     fun requestUpdate(incremental: Boolean = true, x: Int = 0, y: Int = 0, w: Int = fb.width, h: Int = fb.height) {
-        transport.write(RfbWriter().u8(3).u8(if (incremental) 1 else 0).u16(x).u16(y).u16(w).u16(h).toByteArray())
+        send(RfbWriter().u8(3).u8(if (incremental) 1 else 0).u16(x).u16(y).u16(w).u16(h).toByteArray())
     }
 
     fun key(keysym: Long, down: Boolean) {
-        transport.write(RfbWriter().u8(4).u8(if (down) 1 else 0).pad(2).s32(keysym.toInt()).toByteArray())
+        send(RfbWriter().u8(4).u8(if (down) 1 else 0).pad(2).s32(keysym.toInt()).toByteArray())
     }
 
     /**
@@ -228,7 +290,7 @@ class RfbClient(
             ev(k, 1); ev(k, 0)
             if (shift) ev(Keysym.SHIFT_L, 0)
         }
-        if (syms.isNotEmpty()) transport.write(w.toByteArray())
+        if (syms.isNotEmpty()) send(w.toByteArray())
         return syms.size
     }
 
@@ -246,7 +308,7 @@ class RfbClient(
         val cx = x.coerceIn(0, maxOf(0, fb.width - 1))
         val cy = y.coerceIn(0, maxOf(0, fb.height - 1))
         this.buttons = buttons and 0x07
-        transport.write(RfbWriter().u8(5).u8(buttons and 0xFF).u16(cx).u16(cy).toByteArray())
+        send(RfbWriter().u8(5).u8(buttons and 0xFF).u16(cx).u16(cy).toByteArray())
     }
 
     private var pendingPointer: Pair<Int, Int>? = null
@@ -278,7 +340,7 @@ class RfbClient(
     /** Legacy clipboard: Latin-1 only; characters outside it become '?'. */
     fun cutText(text: String) {
         val b = ByteArray(text.length) { i -> text[i].code.let { if (it < 256) it.toByte() else '?'.code.toByte() } }
-        transport.write(RfbWriter().u8(6).pad(3).s32(b.size).bytes(b).toByteArray())
+        send(RfbWriter().u8(6).pad(3).s32(b.size).bytes(b).toByteArray())
     }
 
     /** Ask the server for a new size and monitor layout (index R§8.4 mode C). */
@@ -286,7 +348,7 @@ class RfbClient(
         require(screens.isNotEmpty() && screens.size <= 255)
         val w = RfbWriter().u8(251).pad(1).u16(width).u16(height).u8(screens.size).pad(1)
         for (s in screens) w.s32(s.id.toInt()).u16(s.x).u16(s.y).u16(s.w).u16(s.h).s32(s.flags.toInt())
-        transport.write(w.toByteArray())
+        send(w.toByteArray())
     }
 
     /**
@@ -296,7 +358,7 @@ class RfbClient(
      */
     fun enableContinuousUpdates(enable: Boolean = true, x: Int = 0, y: Int = 0, w: Int = fb.width, h: Int = fb.height) {
         check(!enable || continuousUpdatesSupported) { "the server has not offered continuous updates" }
-        transport.write(RfbWriter().u8(150).u8(if (enable) 1 else 0).u16(x).u16(y).u16(w).u16(h).toByteArray())
+        send(RfbWriter().u8(150).u8(if (enable) 1 else 0).u16(x).u16(y).u16(w).u16(h).toByteArray())
         if (enable) continuousUpdatesActive = true
     }
 
@@ -310,7 +372,7 @@ class RfbClient(
     }
 
     private fun writeFence(flags: Long, payload: ByteArray) {
-        transport.write(RfbWriter().u8(248).pad(3).s32(flags.toInt()).u8(payload.size).bytes(payload).toByteArray())
+        send(RfbWriter().u8(248).pad(3).s32(flags.toInt()).u8(payload.size).bytes(payload).toByteArray())
     }
 
     fun close() {

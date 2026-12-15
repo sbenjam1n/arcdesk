@@ -1,11 +1,15 @@
 package dev.arcdesk.core.vnc
 
-import java.io.ByteArrayInputStream
-import java.util.concurrent.TimeUnit
 import javax.imageio.ImageIO
+import java.io.ByteArrayInputStream
+import java.io.File
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
+import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 import kotlin.test.fail
 
@@ -45,11 +49,18 @@ class VncServerIntegrationTest {
     /** The photo-like window (fractal clouds times a rainbow), where servers choose JPEG or the gradient filter. */
     private val photo = Rect(1050, 300, 400, 300)
 
-    private fun connect(encodings: List<Int>? = null, jpegQuality: Int? = null, compressLevel: Int? = null): RfbClient {
-        val (host, port) = server!!.split(":")
+    /** VeNCrypt: where the server offers it (x11vnc needs a second instance), and the test certificate. */
+    private val tlsServer = System.getenv("ARCDESK_VNC_TLS_SERVER")?.takeIf { it.isNotBlank() }
+    private val tlsCa = System.getenv("ARCDESK_VNC_TLS_CA")?.takeIf { it.isNotBlank() }
+    private val tlsSha256 = System.getenv("ARCDESK_VNC_TLS_SHA256")?.takeIf { it.isNotBlank() }
+
+    private fun connect(encodings: List<Int>? = null, jpegQuality: Int? = null, compressLevel: Int? = null,
+                        address: String = server!!, tls: JvmTls? = null): RfbClient {
+        val (host, port) = address.split(":")
         val t = SocketTransport(host, port.toInt(), readTimeoutMs = 10_000)
         val c = RfbClient(t, password = { password }, preferred = encodings ?: RfbClient.DEFAULT_ENCODINGS,
-                          jpeg = ImageIoJpegDecoder.takeIf { jpegQuality != null }, jpegQuality = jpegQuality, compressLevel = compressLevel)
+                          jpeg = ImageIoJpegDecoder.takeIf { jpegQuality != null }, jpegQuality = jpegQuality, compressLevel = compressLevel,
+                          tls = tls, requireEncryption = tls != null)
         c.handshake()
         // Until the cursor moves to where this client points, TigerVNC draws the pointer into the
         // framebuffer itself, which xwd leaves out; placePointer makes it send a cursor shape instead.
@@ -145,6 +156,28 @@ class VncServerIntegrationTest {
         for (y in 0 until a.fb.height) for (x in 0 until a.fb.width)
             if (!masked(x, y) && a.fb.pixel(x, y) != b.fb.pixel(x, y)) { n++; box = box?.union(Rect(x, y, 1, 1)) ?: Rect(x, y, 1, 1) }
         return n to box
+    }
+
+    @Test fun veNCryptChecksTheCertificate() {
+        if (server == null || tlsServer == null || tlsSha256 == null || tlsCa == null) return
+        val (host, portText) = tlsServer.split(":")
+        val port = portText.toInt()
+        fun handshake(tls: JvmTls) = RfbClient(SocketTransport(host, port, readTimeoutMs = 10_000), password = { password },
+                                              tls = tls, requireEncryption = true).apply { handshake() }
+        // an unknown certificate is refused, and the app is told its fingerprint (as openssl computes it)
+        val e = assertFailsWith<UntrustedCertificateException> { handshake(JvmTls(host, port)) }
+        assertEquals(JvmTls.normalize(tlsSha256), JvmTls.normalize(e.sha256))
+        // pinned: a whole session, compared pixel for pixel with the server's screenshot
+        val tls = JvmTls(host, port, pins = listOf(tlsSha256))
+        val c = connect(address = tlsServer, tls = tls)
+        assertTrue(c.encrypted)
+        println("$kind: VeNCrypt ${VeNCrypt.name(c.vencryptSubtype ?: 0)} over ${tls.protocol} ${tls.cipherSuite}; ${c.bytesReceived} bytes")
+        assertMatchesServerScreenshot(c)
+        c.close()
+        // a private CA: the chain is checked, and so is the host name
+        val ca = CertificateFactory.getInstance("X.509").generateCertificate(File(tlsCa).inputStream()) as X509Certificate
+        handshake(JvmTls(host, port, trustedCas = listOf(ca), systemTrust = false)).close()
+        assertFailsWith<UntrustedCertificateException> { handshake(JvmTls("vnc.example.invalid", port, trustedCas = listOf(ca), systemTrust = false)) }
     }
 
     @Test fun everyEncodingTheServerOffersDecodesTheSamePixels() {

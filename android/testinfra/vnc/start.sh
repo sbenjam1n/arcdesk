@@ -1,6 +1,9 @@
 #!/usr/bin/env bash
 # SERVER: xvnc (default), x11vnc or x0vncserver.
 # SECURITY: "none" or "vncauth" (password from VNC_PASSWORD, default "arcdesk1").
+# With a certificate mounted at /certs (cert.pem, key.pem and, for x11vnc, combined.pem), the
+# servers also offer VeNCrypt X509Vnc: Xvnc and x0vncserver on the same port, x11vnc (whose -ssl
+# mode turns everything else off) from a second instance on port 5902.
 set -euo pipefail
 server="${SERVER:-xvnc}"
 geometry="${GEOMETRY:-1920x1080}"
@@ -10,6 +13,9 @@ if [[ "${SECURITY:-vncauth}" != "none" ]]; then
   echo "${VNC_PASSWORD:-arcdesk1}" | vncpasswd -f > /root/.vnc/passwd
   chmod 600 /root/.vnc/passwd
   auth_xvnc=(-SecurityTypes VncAuth -PasswordFile /root/.vnc/passwd); auth_x11vnc=(-rfbauth /root/.vnc/passwd)
+  if [[ -f /certs/cert.pem ]]; then
+    auth_xvnc=(-SecurityTypes X509Vnc,VncAuth -PasswordFile /root/.vnc/passwd -X509Cert /certs/cert.pem -X509Key /certs/key.pem)
+  fi
 fi
 
 case "$server" in
@@ -31,7 +37,12 @@ pamarith -multiply /tmp/clouds.ppm /tmp/rainbow.ppm | pnmtoxwd > /tmp/photo.xwd 
 xwud -noclick -in /tmp/photo.xwd -geometry +1050+300 &
 
 case "$server" in
-  x11vnc) x11vnc -display :1 -rfbport 5901 -forever -shared -noipv6 -quiet "${auth_x11vnc[@]}" & ;;
+  x11vnc) x11vnc -display :1 -rfbport 5901 -forever -shared -noipv6 -quiet "${auth_x11vnc[@]}" &
+          if [[ -f /certs/combined.pem && "${SECURITY:-vncauth}" != "none" ]]; then
+            # x11vnc 0.9.16 needs an RSA key; no anonymous TLS
+            x11vnc -display :1 -rfbport 5902 -forever -shared -noipv6 -quiet "${auth_x11vnc[@]}" \
+                   -ssl /certs/combined.pem -vencrypt nodh:only -anontls never &
+          fi ;;
   # Debian's x0vncserver wrapper forces -localhost=1 and its own password file; call the binary.
   x0vncserver) X0tigervnc -display :1 -rfbport 5901 -AlwaysShared=1 -localhost=0 "${auth_xvnc[@]}" & ;;
 esac
