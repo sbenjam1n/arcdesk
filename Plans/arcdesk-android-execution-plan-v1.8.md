@@ -1,9 +1,9 @@
 # ArcDesk for Android: Execution Plan
 
-Index Version: 1.7
+Index Version: 1.8
 Created: 2026-12-15
 Companion index: `Plans/arcdesk-android-implementation-v1.4.md` **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
-Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started).
+Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9).
 
 ---
 
@@ -134,6 +134,17 @@ As of 2026-12-15:
   - Finding: with Tight in the offered list, TigerVNC picks an encoder per rectangle type, so a ZRLE-first session also gets Tight fills and palettes (40 of 100 rectangles in `xvnc-default`).
   - Pushing the fixtures failed with HTTP 400 at git's default 1 MB HTTP post buffer; the repo's local config now sets `http.postBuffer` to 50 MB.
   - `android/core` now has 82 tests.
+- **[v1.8]** As of 2026-12-15 (`/loop`, sixth round):
+  - VeNCrypt (3.9, index VNC-04). The client does VeNCrypt 0.2 with the certificate subtypes X509None, X509Vnc and X509Plain, in the server's order of preference. `JvmTls` runs TLS 1.2/1.3 through SSLEngine, so it works over any transport (a socket now, an SSH channel later). Android has the same API.
+  - Certificate trust: a certificate is trusted when its SHA-256 is pinned, or when it chains to given CAs or the system store and names the host. Otherwise the client raises `UntrustedCertificateException` carrying the fingerprint; the app shows it and, if the user accepts, reconnects with it pinned (trust on first use; 5.6, 5.9, with pins stored per 5.10).
+  - `requireEncryption` refuses a server before choosing a security type or sending any password.
+  - Tests: 8 unit tests against an in-process TLS server, including a 1.2 MB frame read while another thread sends 2,000 pointer events over the same session. The Docker matrix makes a throwaway CA and server certificate. On Xvnc, x11vnc and x0vncserver: an unknown certificate is refused with the fingerprint openssl computes; a pinned session matches the server's screenshot pixel for pixel; the CA chain is accepted; a wrong host name is refused. All three negotiated X509Vnc over TLS 1.3 (AES-256-GCM). CI is green.
+  - Finding: anonymous TLS (the VeNCrypt TLS* subtypes, and TigerVNC's choice when no certificate is configured) is not available on the JVM or Android: the anonymous cipher suites are disabled. The client raises `AnonymousTlsOnlyException`, and the app may reconnect unencrypted only if the user allows it for that host. The user-facing advice is to give the server a certificate.
+  - Finding: x11vnc 0.9.16 needs an RSA key (it fails on EC keys), offers VeNCrypt only in `-ssl` mode (which turns every unencrypted type off), waits about 1.5 s per connection for a raw TLS client before sending its RFB version, and sets up one TLS connection at a time.
+  - Fix found by that last point: `handshake()` left the socket open when it failed. After a refused certificate, the open socket blocked x11vnc's next connection. The client now closes the connection on any handshake failure (wrong password, refused certificate, anything else) and sends the TLS alert first.
+  - Note: client writes now go through a lock (`SendLock`, an expect/actual class), because the reader thread answers fences while the input thread sends events. The Android target (0.3) needs its own `actual`.
+  - Explanation of the v1.7 CI failure (x11vnc, lossless Tight differing from ZRLE in 180 pixels): the 9×20 area is xterm's text cursor. It turns from filled to hollow when the pointer leaves the window, and the previous test leaves the pointer there. The encoding comparison now reconnects once when two connections differ; a decoding error would differ both times.
+  - `android/core` now has 91 tests.
 
 ## Index Cross-Reference
 
@@ -310,6 +321,7 @@ Milestone M2. The RFB client lives in `core` (JVM-testable). Exit: rungs C-1 and
 - [ ] **3.9 Further security types.**
   - Apple Remote Desktop (30) and VeNCrypt (19), including certificate pinning.
   - *Refs:* VNC-03, VNC-04. *Depends:* 3.2, Q-5 (for testing against macOS). *Done when:* logs in to macOS Screen Sharing with a user account, and to a VeNCrypt-enabled Xvnc. `PF` `MAC` · Agent
+  - **[v1.8]** VeNCrypt half done 2026-12-15: X509None, X509Vnc and X509Plain with pinning or CA plus host-name checks; logs in to VeNCrypt-enabled Xvnc, x0vncserver and x11vnc in the Docker matrix (see the v1.8 snapshot). Still to do: Apple Remote Desktop (30), which needs Q-5 to test against macOS.
 - [ ] **3.10 Adaptive quality and metrics.**
   - Measure update rate, bandwidth and round-trip time (via Fence).
   - Switch between ZRLE and Tight+JPEG, and set the quality level, from those measurements.
@@ -658,6 +670,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-15 | 1.8 | 3.9: VeNCrypt half done (X509 subtypes, pinning, CA plus host-name checks, `requireEncryption`), tested against all three Docker servers over TLS 1.3; ARD still waits on Q-5. Findings: no anonymous TLS on the JVM or Android; x11vnc needs RSA and sets up one TLS connection at a time. Fix: the handshake closes the connection on failure. Explained the v1.7 x11vnc CI failure (xterm's text cursor). `android/core` has 91 tests. |
 | 2026-12-15 | 1.7 | Done: 3.12 (9 recorded sessions replayed in CI with no server). 3.11 started: mutation fuzzer on every build, 3×10⁵ runs clean, harness proven on a planted bug; Jazzer for MT-9 still to do. Hardening: per-client framebuffer cap (default three 4K screens), JPEG header checked before decoding. Finding: SetDesktopSize answers need an outstanding update request. `android/core` has 82 tests. |
 | 2026-12-15 | 1.6 | Done: 3.5 (Tight with JPEG; every Tight method; verified on all three servers). 3.6 now has ContinuousUpdates, Fence, compression and quality levels, all exercised; XCursor and QEMU keys remain. Building blocks for 3.10 noted. Findings: TigerVNC's lossless refresh muddies JPEG bandwidth comparisons; x11vnc uses JPEG for text and has no continuous updates; x11vnc can hold back pointer moves while the client is not reading. `android/core` has 78 tests. |
 | 2026-12-15 | 1.5 | Three-server VNC matrix (Xvnc, x11vnc, x0vncserver) in Docker and CI; all pass the five integration tests. Done: 3.4 (TRLE unit-only caveat). 3.8 done except the extended clipboard. Findings: `placePointer` replaces the single connect-time pointer event (corrects v1.4); x0vncserver needs client-sent Shift; x11vnc has no horizontal wheel; x0vncserver sends no cursor shape; Debian's x0vncserver wrapper forces localhost. `android/core` has 71 tests. |
