@@ -25,3 +25,13 @@ tasks.withType<Test>().configureEach {
     systemProperty("arcdesk.testdata", rootProject.projectDir.parentFile.resolve("testdata").absolutePath)
     testLogging { events("failed"); exceptionFormat = org.gradle.api.tasks.testing.logging.TestExceptionFormat.FULL }
 }
+
+// Headless VNC demo (execution plan 3.13): ./gradlew :core:vncShot -Pargs="HOST PORT OUTDIR [--layout 3x1920x1080]"
+tasks.register<JavaExec>("vncShot") {
+    group = "application"
+    description = "Connect to a VNC server and save one PNG per remote screen"
+    val main = kotlin.jvm().compilations.getByName("main")
+    classpath(main.output.allOutputs, main.runtimeDependencyFiles)
+    mainClass.set("dev.arcdesk.core.vnc.VncShotKt")
+    args((providers.gradleProperty("args").orNull ?: "").split(" ").filter { it.isNotBlank() })
+}

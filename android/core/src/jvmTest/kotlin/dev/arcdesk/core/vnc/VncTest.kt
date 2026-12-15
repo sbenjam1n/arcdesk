@@ -269,7 +269,7 @@ class DecoderTest {
         val srv = Srv().handshake38None(W, H)
         for (r in rects) { srv.update(1).rectHeader(r.x, r.y, r.w, r.h, enc); encode(srv, img, r, rnd) }
         val (c, t) = connected(srv)
-        repeat(rects.size) { assertEquals(ServerEvent.Update(1, false, false), c.readMessage()) }
+        for (r in rects) assertEquals(ServerEvent.Update(1, false, false, r.area), c.readMessage())
         for (i in img.indices) if (c.fb.pixels[i] != img[i]) throw AssertionError("${Encoding.name(enc)} seed $seed: pixel ${i % W},${i / W} differs")
         assertTrue(t.consumedAll)
         assertEquals(Rect(0, 0, W, H), c.fb.takeDirty().reduce { a, b -> a.union(b) })

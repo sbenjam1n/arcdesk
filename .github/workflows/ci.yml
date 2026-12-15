@@ -47,3 +47,16 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Test
         run: ./gradlew :core:jvmTest --console=plain
+
+  vnc-integration:
+    name: VNC client vs TigerVNC (Docker)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v6
+      - name: Integration tests (execution plan 3.1, rungs C-1/C-2)
+        run: android/testinfra/vnc/run-integration.sh

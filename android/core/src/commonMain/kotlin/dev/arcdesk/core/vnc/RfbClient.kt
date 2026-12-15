@@ -10,8 +10,11 @@
 package dev.arcdesk.core.vnc
 
 sealed interface ServerEvent {
-    /** A FramebufferUpdate was applied to [RfbClient.fb]. [resized]: the size or screen layout changed. */
-    data class Update(val rects: Int, val resized: Boolean, val cursorChanged: Boolean) : ServerEvent
+    /**
+     * A FramebufferUpdate was applied to [RfbClient.fb]. [resized]: the size or screen layout changed.
+     * [changedArea]: pixels covered by image rectangles (not pseudo-encodings), for adaptive quality.
+     */
+    data class Update(val rects: Int, val resized: Boolean, val cursorChanged: Boolean, val changedArea: Long = 0) : ServerEvent
     data object Bell : ServerEvent
     data class CutText(val text: String) : ServerEvent
     data class Fence(val flags: Long, val payload: ByteArray) : ServerEvent
@@ -56,6 +59,8 @@ class RfbClient(
         private set
     var updates = 0L
         private set
+    /** How many rectangles arrived in each encoding (diagnostics, adaptive quality). */
+    val encodingsSeen = mutableMapOf<Int, Long>()
     val bytesReceived get() = r.bytesRead
 
     private val zlibLazy = lazy { ZlibDecoder() }
@@ -219,12 +224,14 @@ class RfbClient(
         val count = r.u16()                                // 0xFFFF with LastRect means "until LastRect"
         var resized = false
         var cursor = false
+        var area = 0L
         var n = 0
         while (count == 0xFFFF || n < count) {
             val x = r.u16(); val y = r.u16(); val w = r.u16(); val h = r.u16()
             val enc = r.s32()
             n++
             val rect = Rect(x, y, w, h)
+            encodingsSeen[enc] = (encodingsSeen[enc] ?: 0L) + 1
             when (enc) {
                 Encoding.RAW -> RawDecoder.decode(r, fb, rect)
                 Encoding.COPY_RECT -> CopyRectDecoder.decode(r, fb, rect)
@@ -240,9 +247,10 @@ class RfbClient(
                 else -> throw RfbException("server used ${Encoding.name(enc)}, which was not offered")
             }
             fb.markDirty(rect)
+            area += rect.area
         }
         updates++
-        return ServerEvent.Update(n, resized, cursor)
+        return ServerEvent.Update(n, resized, cursor, area)
     }
 
     /** ExtendedDesktopSize: x = reason (0 server, 1 this client, 2 another client), y = status. */
