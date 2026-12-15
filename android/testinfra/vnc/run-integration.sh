@@ -4,7 +4,7 @@
 #   android/testinfra/vnc/run-integration.sh [xvnc] [x11vnc] [x0vncserver]     (default: all three)
 # With --capture first, it records sessions into testdata/rfb instead (execution plan 3.12).
 set -euo pipefail
-tests='dev.arcdesk.core.vnc.VncServerIntegrationTest'
+tests="${IT_TESTS:-dev.arcdesk.core.vnc.VncServerIntegrationTest}"   # IT_TESTS narrows it: patterns separated by spaces
 capture_dir=""
 if [[ "${1:-}" == "--capture" ]]; then shift; tests='dev.arcdesk.core.vnc.RfbFixtureCapture'; capture_dir="$(cd "$(dirname "$0")/../../.." && pwd)/testdata/rfb"; fi
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -46,10 +46,11 @@ for server in "${servers[@]}"; do
   (cd "$android" && ARCDESK_VNC_SERVER="127.0.0.1:$port" ARCDESK_VNC_KIND="$server" ARCDESK_VNC_EXEC="docker exec $name" VNC_PASSWORD=arcdesk1 \
      ARCDESK_VNC_VERSION="$version" ARCDESK_RFB_CAPTURE_DIR="$capture_dir" \
      ARCDESK_VNC_TLS_SERVER="$tls_server" ARCDESK_VNC_TLS_CA="$certs/ca.pem" ARCDESK_VNC_TLS_SHA256="$fingerprint" \
-     ./gradlew :core:jvmTest --tests "$tests" --rerun --console=plain -q) || status=$?
+     ./gradlew :core:jvmTest $(for t in $tests; do printf -- "--tests %s " "$t"; done) --rerun --console=plain -q) || status=$?
   # keep each server's results: the next run overwrites Gradle's
   mkdir -p "$android/build/vnc-it"
-  cp "$android/core/build/test-results/jvmTest/TEST-$tests.xml" "$android/build/vnc-it/$server.xml" 2>/dev/null || true
+  newest="$(ls -t "$android"/core/build/test-results/jvmTest/TEST-*.xml 2>/dev/null | head -1)"
+  [[ -n "$newest" ]] && cp "$newest" "$android/build/vnc-it/$server.xml"
   if [[ $status -ne 0 ]]; then
     echo "VNC integration tests FAILED against $server: $version (results in android/build/vnc-it/$server.xml)" >&2
     docker logs "$name" 2>&1 | tail -20 >&2

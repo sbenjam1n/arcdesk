@@ -134,3 +134,46 @@ object Keysym {
         return baseChar[keyCode]?.let { it.code.toLong() }
     }
 }
+
+/**
+ * XT scancodes ("qnum", as QEMU extended key events carry them) from Linux evdev key codes, which is
+ * what Android reports for hardware keyboards (`KeyEvent.getScanCode()`). Codes 1 to 83 are the same
+ * in both; 0xE0-prefixed keys are encoded as 0x80 | second byte. Print Screen is 0x54 and Pause
+ * 0xC6, as the spec asks. Checked against TigerVNC's own reverse table in the Docker tests.
+ */
+object XtScancode {
+    private val extra: Map<Int, Int> = mapOf(
+        85 to 0x76,   // KEY_ZENKAKUHANKAKU
+        86 to 0x56,   // KEY_102ND (the extra key left of Z on ISO keyboards)
+        87 to 0x57, 88 to 0x58,                                   // F11, F12
+        89 to 0x73, 90 to 0x78, 91 to 0x77, 92 to 0x79, 93 to 0x70, 94 to 0x7b, 95 to 0x5c,   // Japanese keys
+        96 to 0x9c,   // KP Enter
+        97 to 0x9d,   // Right Ctrl
+        98 to 0xb5,   // KP /
+        99 to 0x54,   // SysRq / Print Screen
+        100 to 0xb8,  // Right Alt (AltGr)
+        102 to 0xc7, 103 to 0xc8, 104 to 0xc9, 105 to 0xcb, 106 to 0xcd, 107 to 0xcf, 108 to 0xd0, 109 to 0xd1,   // Home, arrows, PgUp/Dn, End
+        110 to 0xd2, 111 to 0xd3,                                 // Insert, Delete
+        113 to 0xa0, 114 to 0xae, 115 to 0xb0,                    // Mute, Volume down, Volume up
+        116 to 0xde,  // Power
+        117 to 0x59,  // KP =
+        119 to 0xc6,  // Pause
+        121 to 0x7e,  // KP ,
+        122 to 0x72, 123 to 0x71,                                 // Hangeul, Hanja
+        124 to 0x7d,  // Yen
+        125 to 0xdb, 126 to 0xdc,                                 // Left and right Meta (Windows/Command)
+        127 to 0xdd,  // Compose (Menu)
+        163 to 0x99, 164 to 0xa2, 165 to 0x90, 166 to 0xa4,       // Next, Play/Pause, Previous, Stop
+        183 to 0x5d, 184 to 0x5e, 185 to 0x5f, 186 to 0x55, 187 to 0x83, 188 to 0xf7,   // F13 to F18
+        189 to 0x84, 190 to 0x5a, 191 to 0x74, 192 to 0xf9, 193 to 0x6d, 194 to 0x6f,   // F19 to F24
+    )
+
+    /** The XT scancode for an evdev key code, or 0 if unknown (then send a plain key event). */
+    fun fromEvdev(code: Int): Int = when (code) {
+        in 1..83 -> code
+        else -> extra[code] ?: 0
+    }
+
+    /** Every evdev code this table knows, for tests. */
+    val knownEvdev: List<Int> get() = (1..83).toList() + extra.keys.sorted()
+}

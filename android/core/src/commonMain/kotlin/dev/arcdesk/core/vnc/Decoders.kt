@@ -194,17 +194,61 @@ class TileRleDecoder(private val tileSize: Int, private val allowPaletteReuse: B
 
 /** Cursor pseudo-encoding (-239): pixels then a 1-bit transparency mask, rows padded to bytes. */
 object CursorDecoder {
+    private const val MAX = 512
+
+    private fun checkSize(w: Int, h: Int) { if (w > MAX || h > MAX) throw RfbException("cursor ${w}x$h is too large") }
+
+    private fun bit(bits: ByteArray, rowBytes: Int, x: Int, y: Int) = (bits[y * rowBytes + x / 8].toInt() ushr (7 - x % 8)) and 1 == 1
+
+    /** Cursor (-239): pixels in the client's format, then a 1-bit mask (rows padded to bytes, MSB leftmost). */
     fun decode(r: ByteInput, hotX: Int, hotY: Int, w: Int, h: Int): CursorShape? {
-        if (w > 512 || h > 512) throw RfbException("cursor ${w}x$h is too large")
+        checkSize(w, h)
         val px = ByteArray(w * h * 4).also { r.readFully(it, 0, it.size) }
         val rowBytes = (w + 7) / 8
         val mask = ByteArray(rowBytes * h).also { r.readFully(it, 0, it.size) }
         if (w == 0 || h == 0) return null
+        val argb = IntArray(w * h) { i -> if (bit(mask, rowBytes, i % w, i / w)) argb4(px, i * 4) else 0 }
+        return CursorShape(w, h, hotX.coerceIn(0, w - 1), hotY.coerceIn(0, h - 1), argb)
+    }
+
+    /**
+     * XCursor (-240): two RGB colours, a bitmap (1 = primary colour, 0 = secondary) and a mask, both
+     * 1 bit per pixel with rows padded to bytes. No data at all when the cursor is empty.
+     */
+    fun decodeX(r: ByteInput, hotX: Int, hotY: Int, w: Int, h: Int): CursorShape? {
+        checkSize(w, h)
+        if (w == 0 || h == 0) return null
+        val rgb = ByteArray(6).also { r.readFully(it) }
+        val primary = (0xFF shl 24) or ((rgb[0].toInt() and 0xFF) shl 16) or ((rgb[1].toInt() and 0xFF) shl 8) or (rgb[2].toInt() and 0xFF)
+        val secondary = (0xFF shl 24) or ((rgb[3].toInt() and 0xFF) shl 16) or ((rgb[4].toInt() and 0xFF) shl 8) or (rgb[5].toInt() and 0xFF)
+        val rowBytes = (w + 7) / 8
+        val bitmap = ByteArray(rowBytes * h).also { r.readFully(it) }
+        val mask = ByteArray(rowBytes * h).also { r.readFully(it) }
         val argb = IntArray(w * h) { i ->
             val x = i % w
             val y = i / w
-            val visible = (mask[y * rowBytes + x / 8].toInt() ushr (7 - x % 8)) and 1 == 1
-            if (visible) argb4(px, i * 4) else 0
+            if (!bit(mask, rowBytes, x, y)) 0 else if (bit(bitmap, rowBytes, x, y)) primary else secondary
+        }
+        return CursorShape(w, h, hotX.coerceIn(0, w - 1), hotY.coerceIn(0, h - 1), argb)
+    }
+
+    /**
+     * Cursor With Alpha (-314): an encoding, then the pixels in it as R, G, B, A with pre-multiplied
+     * alpha. Only Raw is accepted (TigerVNC sends Raw; other encodings would need RGBA decoders).
+     * Returned with straight alpha, like the other cursor shapes.
+     */
+    fun decodeAlpha(r: ByteInput, hotX: Int, hotY: Int, w: Int, h: Int): CursorShape? {
+        checkSize(w, h)
+        val enc = ((r.u8() shl 24) or (r.u8() shl 16) or (r.u8() shl 8) or r.u8())
+        if (enc != Encoding.RAW) throw RfbException("cursor with alpha in ${Encoding.name(enc)} is not supported")
+        val px = ByteArray(w * h * 4).also { r.readFully(it, 0, it.size) }
+        if (w == 0 || h == 0) return null
+        val argb = IntArray(w * h) { i ->
+            val a = px[i * 4 + 3].toInt() and 0xFF
+            if (a == 0) 0 else {
+                fun straight(c: Int) = minOf(255, ((c and 0xFF) * 255 + a / 2) / a)
+                (a shl 24) or (straight(px[i * 4].toInt()) shl 16) or (straight(px[i * 4 + 1].toInt()) shl 8) or straight(px[i * 4 + 2].toInt())
+            }
         }
         return CursorShape(w, h, hotX.coerceIn(0, w - 1), hotY.coerceIn(0, h - 1), argb)
     }

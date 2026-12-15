@@ -149,6 +149,8 @@ object Encoding {
     const val FENCE = -312
     const val CONTINUOUS_UPDATES = -313
     const val QEMU_EXTENDED_KEY = -258
+    const val CURSOR_WITH_ALPHA = -314
+    const val EXTENDED_CLIPBOARD = 0xC0A1E5CE.toInt()   // -1063131698
     const val COMPRESS_LEVEL_0 = -256        // -256 .. -247
     const val QUALITY_LEVEL_0 = -32          // -32 .. -23
 
@@ -157,6 +159,7 @@ object Encoding {
         TIGHT -> "Tight"; TRLE -> "TRLE"; ZRLE -> "ZRLE"; CURSOR -> "Cursor"; X_CURSOR -> "XCursor"
         DESKTOP_SIZE -> "DesktopSize"; LAST_RECT -> "LastRect"; DESKTOP_NAME -> "DesktopName"
         EXTENDED_DESKTOP_SIZE -> "ExtendedDesktopSize"; FENCE -> "Fence"; CONTINUOUS_UPDATES -> "ContinuousUpdates"
+        QEMU_EXTENDED_KEY -> "QEMUExtendedKeyEvent"; CURSOR_WITH_ALPHA -> "CursorWithAlpha"; EXTENDED_CLIPBOARD -> "ExtendedClipboard"
         else -> "encoding $e"
     }
 }

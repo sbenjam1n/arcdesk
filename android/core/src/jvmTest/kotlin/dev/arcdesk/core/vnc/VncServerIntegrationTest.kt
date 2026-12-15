@@ -1,13 +1,16 @@
 package dev.arcdesk.core.vnc
 
-import javax.imageio.ImageIO
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.security.cert.CertificateFactory
 import java.security.cert.X509Certificate
+import java.util.concurrent.LinkedBlockingQueue
 import java.util.concurrent.TimeUnit
+import javax.imageio.ImageIO
+import kotlin.concurrent.thread
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -55,12 +58,14 @@ class VncServerIntegrationTest {
     private val tlsSha256 = System.getenv("ARCDESK_VNC_TLS_SHA256")?.takeIf { it.isNotBlank() }
 
     private fun connect(encodings: List<Int>? = null, jpegQuality: Int? = null, compressLevel: Int? = null,
-                        address: String = server!!, tls: JvmTls? = null): RfbClient {
+                        address: String = server!!, tls: JvmTls? = null,
+                        cursorEncodings: List<Int> = listOf(Encoding.CURSOR_WITH_ALPHA, Encoding.CURSOR, Encoding.X_CURSOR),
+                        extendedClipboard: Boolean = true): RfbClient {
         val (host, port) = address.split(":")
         val t = SocketTransport(host, port.toInt(), readTimeoutMs = 10_000)
         val c = RfbClient(t, password = { password }, preferred = encodings ?: RfbClient.DEFAULT_ENCODINGS,
                           jpeg = ImageIoJpegDecoder.takeIf { jpegQuality != null }, jpegQuality = jpegQuality, compressLevel = compressLevel,
-                          tls = tls, requireEncryption = tls != null)
+                          tls = tls, requireEncryption = tls != null, cursorEncodings = cursorEncodings, offerExtendedClipboard = extendedClipboard)
         c.handshake()
         // Until the cursor moves to where this client points, TigerVNC draws the pointer into the
         // framebuffer itself, which xwd leaves out; placePointer makes it send a cursor shape instead.
@@ -156,6 +161,101 @@ class VncServerIntegrationTest {
         for (y in 0 until a.fb.height) for (x in 0 until a.fb.width)
             if (!masked(x, y) && a.fb.pixel(x, y) != b.fb.pixel(x, y)) { n++; box = box?.union(Rect(x, y, 1, 1)) ?: Rect(x, y, 1, 1) }
         return n to box
+    }
+
+    /** Cursor shape encodings each server uses when offered alone. */
+    private val cursorEncodingsUsed = mapOf(
+        "xvnc" to listOf(Encoding.CURSOR, Encoding.X_CURSOR, Encoding.CURSOR_WITH_ALPHA),
+        "x11vnc" to listOf(Encoding.CURSOR, Encoding.X_CURSOR),
+        "x0vncserver" to listOf(Encoding.CURSOR, Encoding.X_CURSOR, Encoding.CURSOR_WITH_ALPHA),
+    )
+
+    @Test fun cursorShapeEncodingsAgree() {
+        if (server == null || exec == null) return
+        val shapes = mutableMapOf<Int, CursorShape>()
+        for (enc in listOf(Encoding.CURSOR, Encoding.X_CURSOR, Encoding.CURSOR_WITH_ALPHA)) {
+            val c = connect(cursorEncodings = listOf(enc))
+            // x0vncserver sends a shape only when the cursor changes while a client is connected: pass over the xterm and back
+            inServer("xdotool mousemove 480 400; sleep 0.3; xdotool mousemove 1000 800")
+            follow(c, 1000)
+            val shape = c.fb.cursor
+            if ((c.encodingsSeen[enc] ?: 0) > 0 && shape != null) shapes[enc] = shape
+            println("$kind: offered only ${Encoding.name(enc)}: shape ${shape?.let { "${it.w}x${it.h} hotspot ${it.hotX},${it.hotY}" }}")
+            c.close()
+        }
+        assertEquals(cursorEncodingsUsed.getValue(kind).toSet(), shapes.keys, "$kind: cursor encodings that delivered a shape")
+        val rich = shapes[Encoding.CURSOR] ?: return
+        for ((enc, s) in shapes) {
+            // the pointer rests on the root window, whose cursor is two-coloured, so all three must agree exactly
+            assertEquals(listOf(rich.w, rich.h, rich.hotX, rich.hotY), listOf(s.w, s.h, s.hotX, s.hotY), "$kind: ${Encoding.name(enc)} size and hotspot")
+            assertContentEquals(rich.argb, s.argb, "$kind: ${Encoding.name(enc)} pixels differ from Cursor")
+        }
+    }
+
+    /** Servers that confirm QEMU extended key events (x11vnc 0.9.16 does not). */
+    private val qemuKeys = mapOf("xvnc" to true, "x11vnc" to false, "x0vncserver" to true)
+
+    /**
+     * Every scancode in [XtScancode] reaches the X server as the key with that evdev code (X keycode =
+     * evdev + 8): checks the table against TigerVNC's own. The test servers run with RawKeyboard=1;
+     * by default TigerVNC servers use the keysym and ignore the scancode.
+     */
+    @Test fun scancodesArriveAsTheSameKeys() {
+        if (server == null || exec == null) return
+        val c = connect()
+        assertEquals(qemuKeys.getValue(kind), c.qemuKeysSupported, "$kind: QEMU extended key events")
+        if (!c.qemuKeysSupported) { c.close(); return }
+        c.pointer(1000, 800, 0)                               // over the bare root window: the keys reach no client
+        val xi = ProcessBuilder("sh", "-c", "$exec sh -c ${quote("timeout 6 stdbuf -oL xinput test-xi2 --root")}")
+            .redirectError(ProcessBuilder.Redirect.DISCARD).start()
+        Thread.sleep(1500)
+        // lock keys twice, so Caps Lock and the others end as they started (the input test types afterwards)
+        val codes = XtScancode.knownEvdev.flatMap { if (it in listOf(58, 69, 70)) listOf(it, it) else listOf(it) }
+        for (ev in codes) { val xt = XtScancode.fromEvdev(ev); c.keyScancode(0, xt, true); c.keyScancode(0, xt, false) }
+        val log = xi.inputStream.bufferedReader().readText()
+        xi.waitFor(10, TimeUnit.SECONDS)
+        val pressed = Regex("""\(RawKeyPress\)\s+device: \d+ \(\d+\)\s+detail: (\d+)""").findAll(log).map { it.groupValues[1].toInt() - 8 }.toList()
+        assertEquals(codes, pressed, "$kind: evdev codes of the keys the X server saw")
+        println("$kind: ${codes.toSet().size} scancodes arrived as the same keys")
+        c.close()
+    }
+
+    /**
+     * Clipboard both ways. Xvnc: the extended clipboard, in full Unicode. x11vnc 0.9.16: Latin-1 into
+     * CUT_BUFFER0 only (it serves neither PRIMARY nor CLIPBOARD from client text, and sends no X
+     * selection changes). x0vncserver 1.12: advertises the extended clipboard but has no clipboard.
+     */
+    @Test fun clipboardBothWays() {
+        if (server == null || exec == null) return
+        val c = connect()
+        assertTrue(c.clipboardCaps != null, "$kind: extended clipboard capabilities")
+        println("$kind: extended clipboard caps 0x${c.clipboardCaps!!.toString(16)}, max text ${c.clipboardMaxText}")
+        val events = LinkedBlockingQueue<ServerEvent>()
+        val reader = thread(isDaemon = true) { try { while (true) events.add(c.readMessage()) } catch (_: Exception) {} }
+        val n = Random.nextInt(1000, 9999)
+        when (kind) {
+            "xvnc" -> {
+                val toServer = "ArcDesk ✓ 世界 🎉 $n\nsecond line"
+                c.cutText(toServer)                       // notify; Xvnc asks for the text when xclip reads it
+                assertEquals(toServer, String(inServer("timeout 5 xclip -o -selection clipboard"), Charsets.UTF_8), "$kind: client to server")
+                val toClient = "from the server ✓ 漢字 $n\nok"
+                inServer("printf '%s' ${quote(toClient)} > /tmp/clip; xclip -selection clipboard -i /tmp/clip >/dev/null 2>&1 &")
+                val end = System.currentTimeMillis() + 5000
+                var received: String? = null
+                while (received == null && System.currentTimeMillis() < end) {
+                    val e = events.poll(200, TimeUnit.MILLISECONDS)
+                    if (e is ServerEvent.CutText && "server" in e.text) received = e.text
+                }
+                assertEquals(toClient, received, "$kind: server to client")
+            }
+            "x11vnc" -> {
+                val toServer = "ArcDesk café ½ $n\nsecond line"
+                c.cutText(toServer)                       // legacy Latin-1 first (see cutText), then UTF-8, which x11vnc drops
+                Thread.sleep(500)
+                assertEquals(toServer, String(inServer("xclip -o -selection buffer-cut"), Charsets.ISO_8859_1), "$kind: CUT_BUFFER0")
+            }
+        }
+        c.close(); reader.join(2000)
     }
 
     @Test fun veNCryptChecksTheCertificate() {

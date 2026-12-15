@@ -9,7 +9,9 @@ docker run --rm -d --name arcdesk-vnc -p 127.0.0.1:5901:5901 -e SECURITY=none ar
 cd android && VNC_PASSWORD=arcdesk1 ./gradlew :core:vncShot -Pargs="127.0.0.1 5901 build/vncshot --layout 3x1920x1080 --seconds 4"
 ```
 
-`run-integration.sh [xvnc] [x11vnc] [x0vncserver]` runs the integration tests against each server in turn (all three by default); CI runs it too. Each server's JUnit results are kept in `android/build/vnc-it/`.
+`run-integration.sh [xvnc] [x11vnc] [x0vncserver]` runs the integration tests against each server in turn (all three by default); CI runs it too. Each server's JUnit results are kept in `android/build/vnc-it/`. `IT_TESTS='*VncServerIntegrationTest.clipboard* *VncServerIntegrationTest.cursor*'` runs only some (Gradle `--tests` patterns, separated by spaces).
+
+The TigerVNC servers run with `-RawKeyboard=1`, so the scancode test can check the client's evdev-to-XT table against TigerVNC's own; `xclip` reads and sets the X clipboard for the clipboard test.
 
 For the VeNCrypt (TLS) tests, `run-integration.sh` makes a throwaway CA and server certificate with `openssl` in `android/build/vnc-it/certs` and mounts it at `/certs`. With a certificate there, Xvnc and x0vncserver offer `X509Vnc` alongside `VncAuth` on port 5901. x11vnc's `-ssl` mode turns every unencrypted type off, so a second x11vnc offers `X509Vnc` on port 5902 (published on the next port up).
 
@@ -21,7 +23,10 @@ What each server does differently, as the tests found:
 | Tight JPEG used for | photo-like areas only, re-sent losslessly once static | photos and anti-aliased text | photo-like areas only |
 | Continuous updates and Fence | yes | no | yes |
 | Monitor layout on request (SetDesktopSize) | yes | no | no |
-| Cursor shape | yes, once the client points | yes | empty (the client draws none) |
+| Cursor shape | yes, once the client points | yes | only after the cursor changes while the client is connected (empty before) |
+| Cursor encodings (each offered alone) | Cursor, XCursor, Cursor With Alpha: identical shapes | Cursor, XCursor | Cursor, XCursor, Cursor With Alpha |
+| QEMU extended key events (scancodes) | yes, with `-RawKeyboard=1` (otherwise the keysym is used and the scancode ignored) | no | yes, with `-RawKeyboard=1` (otherwise keysym 0 becomes keycode 8) |
+| Clipboard | extended (UTF-8) both ways; announces changes, asks for the text (nothing unsolicited) | Latin-1 into `CUT_BUFFER0` only; advertises the extended clipboard (no notify, 1 MiB) but drops UTF-8; served neither PRIMARY nor CLIPBOARD and sent no X selection changes | none in 1.12 (advertises the extended clipboard anyway) |
 | Horizontal wheel (buttons 6, 7) | yes | no (buttons 1–5 only) | yes |
 | Adds Shift for typed capitals and symbols | yes | yes | no: the client sends Shift |
 | Applies a pointer move while the client is not reading updates | yes | not always | yes |

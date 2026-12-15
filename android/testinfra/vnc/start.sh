@@ -19,7 +19,8 @@ if [[ "${SECURITY:-vncauth}" != "none" ]]; then
 fi
 
 case "$server" in
-  xvnc) Xvnc :1 -geometry "$geometry" -depth 24 -rfbport 5901 -AcceptSetDesktopSize=1 -AlwaysShared=1 -localhost=0 "${auth_xvnc[@]}" & ;;
+  # RawKeyboard: use the scancodes of QEMU extended key events (off by default, when only keysyms count)
+  xvnc) Xvnc :1 -geometry "$geometry" -depth 24 -rfbport 5901 -AcceptSetDesktopSize=1 -AlwaysShared=1 -localhost=0 -RawKeyboard=1 "${auth_xvnc[@]}" & ;;
   x11vnc|x0vncserver) Xvfb :1 -screen 0 "${geometry}x24" -nolisten tcp & ;;
   *) echo "unknown SERVER $server" >&2; exit 2 ;;
 esac
@@ -44,6 +45,6 @@ case "$server" in
                    -ssl /certs/combined.pem -vencrypt nodh:only -anontls never &
           fi ;;
   # Debian's x0vncserver wrapper forces -localhost=1 and its own password file; call the binary.
-  x0vncserver) X0tigervnc -display :1 -rfbport 5901 -AlwaysShared=1 -localhost=0 "${auth_xvnc[@]}" & ;;
+  x0vncserver) X0tigervnc -display :1 -rfbport 5901 -AlwaysShared=1 -localhost=0 -RawKeyboard=1 "${auth_xvnc[@]}" & ;;
 esac
 wait

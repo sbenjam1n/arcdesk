@@ -17,6 +17,8 @@ sealed interface ServerEvent {
     data class Update(val rects: Int, val resized: Boolean, val cursorChanged: Boolean, val changedArea: Long = 0) : ServerEvent
     data object Bell : ServerEvent
     data class CutText(val text: String) : ServerEvent
+    /** An extended clipboard message without text: capabilities, notify, request or peek (flags as in [ExtendedClipboard]). */
+    data class ClipboardAction(val flags: Long) : ServerEvent
     /** A server Fence. Requests are answered automatically before this is returned. */
     data class Fence(val flags: Long, val payload: ByteArray) : ServerEvent
     /** The server supports continuous updates (first one), or has stopped them (after a disable). */
@@ -53,10 +55,27 @@ class RfbClient(
     private val username: () -> String? = { null },
     /** Refuse to connect without encryption. */
     private val requireEncryption: Boolean = false,
+    /** Cursor shape encodings offered, most preferred first (TigerVNC picks alpha, then Cursor, then XCursor itself). */
+    private val cursorEncodings: List<Int> = listOf(Encoding.CURSOR_WITH_ALPHA, Encoding.CURSOR, Encoding.X_CURSOR),
+    /** With the extended clipboard: fetch the text whenever the server announces a change. */
+    private val autoRequestClipboard: Boolean = true,
+    /** Offer the extended (UTF-8) clipboard; without it, the legacy Latin-1 clipboard. */
+    private val offerExtendedClipboard: Boolean = true,
 ) {
     private val r = RfbReader(transport)
     private val sendLock = SendLock()
     private fun send(b: ByteArray) = sendLock.locked { transport.write(b) }
+
+    /** The server accepts QEMU extended key events (scancodes); see [keyScancode]. */
+    var qemuKeysSupported = false
+        private set
+    /** The server's extended clipboard capabilities (null: legacy Latin-1 clipboard only). */
+    var clipboardCaps: Long? = null
+        private set
+    /** The largest text the server accepts unsolicited (from its capabilities). */
+    var clipboardMaxText = 0L
+        private set
+    @kotlin.concurrent.Volatile private var localClipboard: String? = null
 
     /** The connection is encrypted (VeNCrypt with TLS). */
     var encrypted = false
@@ -239,7 +258,10 @@ class RfbClient(
 
     private fun encodingList(): List<Int> = buildList {
         addAll(preferred)
-        addAll(listOf(Encoding.EXTENDED_DESKTOP_SIZE, Encoding.DESKTOP_SIZE, Encoding.LAST_RECT, Encoding.CURSOR, Encoding.DESKTOP_NAME))
+        addAll(listOf(Encoding.EXTENDED_DESKTOP_SIZE, Encoding.DESKTOP_SIZE, Encoding.LAST_RECT))
+        addAll(cursorEncodings)
+        addAll(listOf(Encoding.DESKTOP_NAME, Encoding.QEMU_EXTENDED_KEY))
+        if (offerExtendedClipboard) add(Encoding.EXTENDED_CLIPBOARD)
         if (offerContinuousUpdates) { add(Encoding.FENCE); add(Encoding.CONTINUOUS_UPDATES) }
         if (jpeg != null) jpegQuality?.let { add(Encoding.QUALITY_LEVEL_0 + it) }
         compressLevel?.let { add(Encoding.COMPRESS_LEVEL_0 + it) }
@@ -272,6 +294,16 @@ class RfbClient(
 
     fun key(keysym: Long, down: Boolean) {
         send(RfbWriter().u8(4).u8(if (down) 1 else 0).pad(2).s32(keysym.toInt()).toByteArray())
+    }
+
+    /**
+     * A key with its scancode ([XtScancode], e.g. from an Android hardware keyboard's evdev code), so
+     * the server uses its own layout. Falls back to [key] when the server has not confirmed QEMU
+     * extended key events or the scancode is unknown (0), as the spec requires.
+     */
+    fun keyScancode(keysym: Long, xtCode: Int, down: Boolean) {
+        if (!qemuKeysSupported || xtCode == 0) return key(keysym, down)
+        send(RfbWriter().u8(255).u8(0).u16(if (down) 1 else 0).s32(keysym.toInt()).s32(xtCode).toByteArray())
     }
 
     /**
@@ -338,9 +370,34 @@ class RfbClient(
     }
 
     /** Legacy clipboard: Latin-1 only; characters outside it become '?'. */
+    /**
+     * Set the server's clipboard. With the extended clipboard (index VNC-26) the text goes as UTF-8:
+     * sent at once if the server accepts that much unsolicited, otherwise announced (notify) and
+     * sent when the server asks. Without it, legacy Latin-1, with `?` for anything else.
+     *
+     * Servers built on libvncserver advertise the extended clipboard from the library (without
+     * notify) even when the application only handles Latin-1, as x11vnc 0.9.16 does. To them the
+     * legacy text goes first, then the UTF-8, so a server that understands both ends with the UTF-8.
+     */
     fun cutText(text: String) {
+        localClipboard = text
+        val caps = clipboardCaps ?: return legacyCutText(text)
+        val ec = ExtendedClipboard
+        if (caps and ec.NOTIFY == 0L) legacyCutText(text)
+        when {
+            caps and ec.PROVIDE != 0L && caps and ec.TEXT != 0L && ec.wireText(text).size <= clipboardMaxText -> send(ec.provideMessage(text))
+            caps and ec.NOTIFY != 0L -> send(ec.actionMessage(ec.NOTIFY or ec.TEXT))
+        }
+    }
+
+    private fun legacyCutText(text: String) {
         val b = ByteArray(text.length) { i -> text[i].code.let { if (it < 256) it.toByte() else '?'.code.toByte() } }
         send(RfbWriter().u8(6).pad(3).s32(b.size).bytes(b).toByteArray())
+    }
+
+    /** Ask the server for its clipboard text (extended clipboard only); it arrives as [ServerEvent.CutText]. */
+    fun requestClipboard() {
+        if (clipboardCaps != null) send(ExtendedClipboard.actionMessage(ExtendedClipboard.REQUEST or ExtendedClipboard.TEXT))
     }
 
     /** Ask the server for a new size and monitor layout (index R§8.4 mode C). */
@@ -394,10 +451,10 @@ class RfbClient(
         3 -> {
             r.skip(3)
             val len = r.s32()
-            if (len < 0) {                                  // extended clipboard: not negotiated, skip it
+            if (len < 0) {
                 val n = -len.toLong()
                 if (n > RfbLimits.MAX_CUT_TEXT) throw RfbException("clipboard message too large")
-                r.skip(n.toInt()); ServerEvent.CutText("")
+                extendedClipboard(r.bytes(n.toInt()))
             } else {
                 if (len > RfbLimits.MAX_CUT_TEXT) throw RfbException("clipboard text too large")
                 val b = r.bytes(len)
@@ -429,6 +486,33 @@ class RfbClient(
         else -> throw RfbException("unknown server message type $type")
     }
 
+    private fun extendedClipboard(m: ByteArray): ServerEvent {
+        val ec = ExtendedClipboard
+        if (m.size < 4) throw RfbException("extended clipboard message of ${m.size} bytes")
+        val flags = be32(m, 0)
+        val actions = flags and 0xFF000000L
+        when {
+            flags and ec.CAPS != 0L -> {
+                val formats = ec.formatCount(flags)
+                if (m.size < 4 + 4 * formats) throw RfbException("extended clipboard caps without sizes")
+                clipboardMaxText = if (flags and ec.TEXT != 0L) be32(m, 4) else 0
+                clipboardCaps = flags
+                send(ec.capsMessage())
+            }
+            actions == ec.PROVIDE -> {
+                val text = ec.readProvide(flags, m.copyOfRange(4, m.size), RfbLimits.MAX_CUT_TEXT)
+                if (text != null) return ServerEvent.CutText(text)
+            }
+            actions == ec.NOTIFY ->
+                if (autoRequestClipboard && flags and ec.TEXT != 0L && clipboardCaps != null) send(ec.actionMessage(ec.REQUEST or ec.TEXT))
+            actions == ec.REQUEST ->
+                send(ec.provideMessage(localClipboard.takeIf { flags and ec.TEXT != 0L }))
+            actions == ec.PEEK ->
+                send(ec.actionMessage(ec.NOTIFY or (if (localClipboard != null) ec.TEXT else 0L)))
+        }
+        return ServerEvent.ClipboardAction(flags)
+    }
+
     private fun framebufferUpdate(): ServerEvent.Update {
         r.skip(1)
         val count = r.u16()                                // 0xFFFF with LastRect means "until LastRect"
@@ -452,6 +536,9 @@ class RfbClient(
                 Encoding.TIGHT -> tight.decode(r, fb, rect)
                 Encoding.LAST_RECT -> { serverSupports += enc; break }
                 Encoding.CURSOR -> { fb.cursor = CursorDecoder.decode(r, x, y, w, h); cursor = true; serverSupports += enc; continue }
+                Encoding.X_CURSOR -> { fb.cursor = CursorDecoder.decodeX(r, x, y, w, h); cursor = true; serverSupports += enc; continue }
+                Encoding.CURSOR_WITH_ALPHA -> { fb.cursor = CursorDecoder.decodeAlpha(r, x, y, w, h); cursor = true; serverSupports += enc; continue }
+                Encoding.QEMU_EXTENDED_KEY -> { qemuKeysSupported = true; serverSupports += enc; continue }
                 Encoding.DESKTOP_SIZE -> { fb.resize(w, h); resized = true; serverSupports += enc; continue }
                 Encoding.EXTENDED_DESKTOP_SIZE -> { if (extendedDesktopSize(x, y, w, h)) resized = true; serverSupports += enc; continue }
                 Encoding.DESKTOP_NAME -> { desktopName = r.string(); serverSupports += enc; continue }
