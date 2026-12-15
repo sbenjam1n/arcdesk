@@ -1,9 +1,9 @@
 # ArcDesk for Android: Execution Plan
 
-Index Version: 1.6
+Index Version: 1.7
 Created: 2026-12-15
 Companion index: `Plans/arcdesk-android-implementation-v1.4.md` **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
-Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done).
+Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started).
 
 ---
 
@@ -126,6 +126,14 @@ As of 2026-12-15:
   - Finding (likely): x11vnc can hold back a pointer move while the client is not reading updates. The test failed about half the time until it kept the connection serviced while waiting. A live client always reads, so the app is not affected, but the app's input path must not stall the reader (5.6).
   - `run-integration.sh` keeps each server's results in `android/build/vnc-it/`, and CI uploads them when the job fails.
   - `android/core` now has 78 tests (7 need the Docker servers).
+- **[v1.7]** As of 2026-12-15 (`/loop`, fifth round):
+  - Recorded sessions: `RfbRecording`, `RecordingTransport` and `ReplayTransport` record both directions of a session and replay the server side. `testdata/rfb` holds 9 sessions from the three servers (2.2 MB gzipped): ZRLE, Tight JPEG, lossless Tight at compression 9, Zlib, CopyRect from a window move, a three-screen layout, and continuous updates with fences. `RfbFixtureReplayTest` replays them all in 0.7 s and checks that every byte is read and that the final framebuffer has the recorded hash. `run-integration.sh --capture` records them again.
+  - Fuzzing: `RfbFuzzTest` mutates server streams (bit flips, interesting values, inserts, deletes, duplicates, truncation, splices). The seeds are 10 synthetic sessions covering every encoding, the pseudo-encodings, the other server messages and three handshakes, plus the 9 recordings; a separate test checks that every seed parses completely unmutated. Every build does 4,000 runs (about 3 s). A 300,000-run session found nothing, with a slowest input of 146 ms. As a check on the harness, a planted bug (no palette index check in Tight) was caught within 649 runs.
+  - Hardening found while building the fuzzer: the framebuffer cap is now per client, with a default of three 4K screens (about 100 MB). It used to be 8192×8192 (268 MB), too much for a phone. The JVM JPEG decoder now checks the size in the JPEG header before decoding, so a forged header cannot make it allocate an arbitrary image.
+  - Finding: a SetDesktopSize answer (and any ExtendedDesktopSize) arrives only inside a FramebufferUpdate. A client with no update request outstanding and continuous updates off never hears back. The app must keep a request outstanding (or continuous updates on) whenever it changes the layout (5.6, 8.6).
+  - Finding: with Tight in the offered list, TigerVNC picks an encoder per rectangle type, so a ZRLE-first session also gets Tight fills and palettes (40 of 100 rectangles in `xvnc-default`).
+  - Pushing the fixtures failed with HTTP 400 at git's default 1 MB HTTP post buffer; the repo's local config now sets `http.postBuffer` to 50 MB.
+  - `android/core` now has 82 tests.
 
 ## Index Cross-Reference
 
@@ -310,7 +318,8 @@ Milestone M2. The RFB client lives in `core` (JVM-testable). Exit: rungs C-1 and
 - [ ] **3.11 Decoder fuzzing.**
   - A JVM fuzzing harness (Jazzer, licence per 0.2) for every decoder and the message parser.
   - *Refs:* VNC-30, R12. *Depends:* 3.4 to 3.6. *Done when:* MT-9 is met and every crash found is fixed with a regression test. `PF` · Agent
-- [ ] **3.12 Recorded session fixtures.**
+  - **[v1.7]** First harness in place without Jazzer: `RfbFuzzTest`, a seeded mutation fuzzer with no coverage guidance (see the v1.7 snapshot). 300,000 runs: no failures. Still to do: Jazzer coverage-guided runs per decoder for MT-9 (10⁷ each), and a long run scheduled off CI.
+- [x] **3.12 Recorded session fixtures.** **[v1.7]** Done 2026-12-15: 9 sessions in `testdata/rfb`, replayed by `RfbFixtureReplayTest` in the CI unit job with no Docker; re-recorded with `run-integration.sh --capture`.
   - Capture raw RFB streams from the matrix and replay them in unit tests without servers.
   - *Refs:* VNC-32. *Depends:* 3.4. *Done when:* the CI unit tests run with no Docker. `PF` · Agent
 - [x] **3.13 Headless demo tool.** **[v1.4]** Done 2026-12-15: `./gradlew :core:vncShot -Pargs="HOST PORT OUTDIR [--layout NxWxH] [--encodings a,b] [--seconds S]"` (password from `VNC_PASSWORD`). Against Xvnc: first frame in about 80–150 ms on loopback; rungs C-1 and C-2 demonstrated.
@@ -572,7 +581,7 @@ Scope is set by 7.1. If L0 works, 12.2 and 12.3 remain valuable as other-glasses
 | MT-6 | VNC update rate, 1080p text work over Wi-Fi | 30–60 updates/s | client metrics (3.10) | R§19 | not measured |
 | MT-7 | VNC input-to-update latency on the LAN | ≤80 ms median | Fence round-trip + timestamped echo test | R§19, R8 | not measured |
 | MT-8 | Three 1080p remote screens | glasses render rate stays within MT-2 | 8.6 session | R§19 | not measured |
-| MT-9 | Decoder robustness | 0 crashes after 10⁷ fuzz iterations per decoder | Jazzer (3.11) | VNC-30, R12 | not measured |
+| MT-9 | Decoder robustness | 0 crashes after 10⁷ fuzz iterations per decoder | Jazzer (3.11) | VNC-30, R12 | ~~not measured~~ **[v1.7]** 0 failures in 3×10⁵ mutation runs across all decoders (no coverage guidance; not yet MT-9) |
 | MT-10 | Terminal scrolling | full glasses frame rate while scrolling | frame timing during `yes` / `htop` | R§19 | not measured |
 | MT-11 | Battery life with glasses and one VNC host | ≥2 h | 7.5, 8.5 | R§19, R3 | not measured |
 | MT-12 | Thermal | ≥60 Hz sustained for 60 min | 7.5, 8.5 | R§19, R3 | not measured |
@@ -649,6 +658,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-15 | 1.7 | Done: 3.12 (9 recorded sessions replayed in CI with no server). 3.11 started: mutation fuzzer on every build, 3×10⁵ runs clean, harness proven on a planted bug; Jazzer for MT-9 still to do. Hardening: per-client framebuffer cap (default three 4K screens), JPEG header checked before decoding. Finding: SetDesktopSize answers need an outstanding update request. `android/core` has 82 tests. |
 | 2026-12-15 | 1.6 | Done: 3.5 (Tight with JPEG; every Tight method; verified on all three servers). 3.6 now has ContinuousUpdates, Fence, compression and quality levels, all exercised; XCursor and QEMU keys remain. Building blocks for 3.10 noted. Findings: TigerVNC's lossless refresh muddies JPEG bandwidth comparisons; x11vnc uses JPEG for text and has no continuous updates; x11vnc can hold back pointer moves while the client is not reading. `android/core` has 78 tests. |
 | 2026-12-15 | 1.5 | Three-server VNC matrix (Xvnc, x11vnc, x0vncserver) in Docker and CI; all pass the five integration tests. Done: 3.4 (TRLE unit-only caveat). 3.8 done except the extended clipboard. Findings: `placePointer` replaces the single connect-time pointer event (corrects v1.4); x0vncserver needs client-sent Shift; x11vnc has no horizontal wheel; x0vncserver sends no cursor shape; Debian's x0vncserver wrapper forces localhost. `android/core` has 71 tests. |
 | 2026-12-15 | 1.4 | VNC client core (phase 3 begins). Done: 3.3, 3.7, 3.13. In progress: 3.1 (TigerVNC in Docker plus CI job), 3.2, 3.4, 3.6, 3.8. Rungs C-1 and C-2 met on the JVM: pixel-exact against the server's own screenshot; three-monitor layout via SetDesktopSize. Findings: send a pointer event at connect (TigerVNC otherwise draws the cursor into the image); TigerVNC never sends Zlib or TRLE. `android/core` has 64 tests. |

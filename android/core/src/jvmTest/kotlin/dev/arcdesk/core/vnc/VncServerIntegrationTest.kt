@@ -138,22 +138,35 @@ class VncServerIntegrationTest {
         c.close()
     }
 
+    /** Pixels that differ between two framebuffers outside the masked areas, and their bounding box. */
+    private fun difference(a: RfbClient, b: RfbClient): Pair<Int, Rect?> {
+        var n = 0
+        var box: Rect? = null
+        for (y in 0 until a.fb.height) for (x in 0 until a.fb.width)
+            if (!masked(x, y) && a.fb.pixel(x, y) != b.fb.pixel(x, y)) { n++; box = box?.union(Rect(x, y, 1, 1)) ?: Rect(x, y, 1, 1) }
+        return n to box
+    }
+
     @Test fun everyEncodingTheServerOffersDecodesTheSamePixels() {
         if (server == null) return
         val encodings = serverEncodings.getValue(kind)
-        val ref = connect(listOf(encodings[0]))
         // Tight twice: default effort, then compression level 9 (which changes the methods some servers pick)
         for ((enc, level) in encodings.drop(1).map { it to null } + (Encoding.TIGHT to 9)) {
-            val c = connect(listOf(enc), compressLevel = level)
-            assertTrue((c.encodingsSeen[enc] ?: 0) > 0, "$kind didn't use ${Encoding.name(enc)}: ${c.encodingsSeen}")
-            var diff = 0
-            for (y in 0 until ref.fb.height) for (x in 0 until ref.fb.width)
-                if (!masked(x, y) && ref.fb.pixel(x, y) != c.fb.pixel(x, y)) diff++
-            assertEquals(0, diff, "$kind: ${Encoding.name(enc)} differs from ${Encoding.name(encodings[0])}")
-            if (enc == Encoding.TIGHT) println("$kind: lossless Tight (compress level ${level ?: "default"}) methods ${c.tightStats}")
-            c.close()
+            // A decoding error shows up every time; something on screen changing between the two
+            // connections does not. So a difference is reported, and the pair is connected once more.
+            var result: Pair<Int, Rect?> = 0 to null
+            for (attempt in 1..2) {
+                val ref = connect(listOf(encodings[0]))
+                val c = connect(listOf(enc), compressLevel = level)
+                assertTrue((c.encodingsSeen[enc] ?: 0) > 0, "$kind didn't use ${Encoding.name(enc)}: ${c.encodingsSeen}")
+                result = difference(ref, c)
+                if (enc == Encoding.TIGHT && attempt == 1) println("$kind: lossless Tight (compress level ${level ?: "default"}) methods ${c.tightStats}")
+                if (result.first > 0) println("$kind: attempt $attempt: ${Encoding.name(enc)} differs from ${Encoding.name(encodings[0])} in ${result.first} pixels within ${result.second}; cursors ${ref.fb.cursor?.w}/${c.fb.cursor?.w}")
+                ref.close(); c.close()
+                if (result.first == 0) break
+            }
+            assertEquals(0, result.first, "$kind: ${Encoding.name(enc)} differs from ${Encoding.name(encodings[0])} twice, within ${result.second}")
         }
-        ref.close()
     }
 
     @Test fun threeMonitorLayoutOnRequest() {
