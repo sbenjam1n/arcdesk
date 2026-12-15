@@ -6,6 +6,10 @@
 # mode turns everything else off) from a second instance on port 5902.
 set -euo pipefail
 server="${SERVER:-xvnc}"
+# A real link's MTU. Docker Desktop gives containers 65535, and tc's token bucket then drops every
+# packet larger than its burst; with NET_ADMIN (run-integration.sh) the adaptive quality test shapes
+# this link (3.10). Without NET_ADMIN this does nothing.
+ip link set dev eth0 mtu 1500 2>/dev/null || true
 geometry="${GEOMETRY:-1920x1080}"
 mkdir -p /root/.vnc
 auth_xvnc=(-SecurityTypes None); auth_x11vnc=(-nopw)

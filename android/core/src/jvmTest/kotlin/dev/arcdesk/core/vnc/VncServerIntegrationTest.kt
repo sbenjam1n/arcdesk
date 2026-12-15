@@ -386,6 +386,62 @@ class VncServerIntegrationTest {
         c.close()
     }
 
+    /**
+     * Adaptive quality (3.10) on a link shaped with tc inside the container. A slideshow of photo-like
+     * images (a new one every 300 ms) keeps the server sending. The controller must stay lossless on the
+     * open link, move to JPEG when the link drops to 3 Mbit/s, and come back to lossless when it is
+     * restored. Xvnc covers servers with continuous updates and fences, x11vnc those without either.
+     */
+    @Test fun adaptiveQualityFollowsAShapedLink() {
+        if (server == null || exec == null || kind == "x0vncserver") return
+        if (inServer("tc qdisc show dev eth0 >/dev/null 2>&1 && echo ok").decodeToString().trim() != "ok") {
+            println("$kind: adaptive quality skipped: no tc in the container (it needs iproute2 and NET_ADMIN)"); return
+        }
+        inServer("slideshow start")
+        val c = connect(jpegQuality = 8)                            // with a JPEG decoder; the controller picks what to offer
+        try {
+            val aq = AdaptiveQuality(c)
+            aq.start()
+            val continuous = c.continuousUpdatesSupported
+            if (continuous) c.enableContinuousUpdates() else c.requestUpdate()
+            val log = StringBuilder()
+            /** Reads for [ms]; returns the levels seen. */
+            fun phase(name: String, ms: Long): List<Int> {
+                val levels = mutableListOf<Int>()
+                val at = mutableListOf<Long>()
+                val bytes0 = c.bytesReceived
+                val start = System.currentTimeMillis()
+                val end = start + ms
+                var updates = 0
+                while (System.currentTimeMillis() < end) {
+                    val e = c.readMessage()
+                    aq.onEvent(e)
+                    if (e is ServerEvent.Update) { updates++; if (!continuous) c.requestUpdate() }
+                    if (levels.lastOrNull() != aq.controller.level) { levels += aq.controller.level; at += System.currentTimeMillis() - start }
+                }
+                val ctl = aq.controller
+                val names = levels.mapIndexed { i, l -> (if (l == 0) "lossless" else "q" + ctl.policy.jpegLadder[l - 1].second) + (if (i > 0) " (%.1f s)".format(at[i] / 1000.0) else "") }
+                log.append("\n  $name: levels ${names.joinToString(" → ")}; " +
+                    "throughput %.1f Mbit/s; received %.2f Mbit/s; %d updates (%.1f/s); queueing %s ms".format(
+                        ctl.throughputMbps ?: -1.0, (c.bytesReceived - bytes0) * 8.0 / (ms * 1000), updates, updates * 1000.0 / ms,
+                        ctl.queueingDelayMs?.let { "%.0f".format(it) } ?: "n/a"))
+                return levels
+            }
+            val open = phase("open link", 8_000)
+            inServer("tc qdisc add dev eth0 root tbf rate 3mbit burst 32kbit latency 400ms")
+            val shaped = phase("3 Mbit/s", 15_000)
+            inServer("tc qdisc del dev eth0 root")
+            val restored = phase("restored", 25_000)
+            println("$kind: adaptive quality, ${aq.controller.changes} changes:$log")
+            assertEquals(0, open.last(), "$kind: not lossless on the open link:$log")
+            assertTrue(shaped.last() >= 1, "$kind: still lossless at 3 Mbit/s:$log")
+            assertEquals(0, restored.last(), "$kind: not lossless again after the link was restored:$log")
+        } finally {
+            inServer("tc qdisc del dev eth0 root 2>/dev/null; slideshow stop")
+            c.close()
+        }
+    }
+
     /** Moving a window makes Xvnc send CopyRect; the result must still equal the server's screenshot. */
     @Test fun copyRectFromAMovedWindow() {
         if (server == null || exec == null || !detectsWindowCopies) return

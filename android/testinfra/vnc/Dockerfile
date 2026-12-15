@@ -7,9 +7,10 @@
 FROM debian:bookworm-slim
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       tigervnc-standalone-server tigervnc-scraping-server tigervnc-tools x11vnc xvfb \
-      xterm x11-apps x11-utils x11-xserver-utils xdotool xinput xclip fonts-dejavu-core netpbm \
+      xterm x11-apps x11-utils x11-xserver-utils xdotool xinput xclip fonts-dejavu-core netpbm iproute2 \
     && rm -rf /var/lib/apt/lists/*
 ENV DISPLAY=:1
 COPY start.sh /start.sh
+COPY slideshow.sh /usr/local/bin/slideshow
 EXPOSE 5901
 CMD ["bash", "/start.sh"]

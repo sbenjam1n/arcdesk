@@ -13,8 +13,13 @@ sealed interface ServerEvent {
     /**
      * A FramebufferUpdate was applied to [RfbClient.fb]. [resized]: the size or screen layout changed.
      * [changedArea]: pixels covered by image rectangles (not pseudo-encodings), for adaptive quality.
+     * [bytes]: the message's size on the wire; [wireNanos]: from its first byte to its last, decoding
+     * included (adaptive quality, 3.10).
      */
-    data class Update(val rects: Int, val resized: Boolean, val cursorChanged: Boolean, val changedArea: Long = 0) : ServerEvent
+    data class Update(
+        val rects: Int, val resized: Boolean, val cursorChanged: Boolean, val changedArea: Long = 0,
+        val bytes: Long = 0, val wireNanos: Long = 0,
+    ) : ServerEvent
     data object Bell : ServerEvent
     data class CutText(val text: String) : ServerEvent
     /** An extended clipboard message without text: capabilities, notify, request or peek (flags as in [ExtendedClipboard]). */
@@ -140,6 +145,11 @@ class RfbClient(
     /** Round-trip time of the last [pingFence], in milliseconds (index R§8.6). */
     var lastRttMs: Double? = null
         private set
+    /** Fence round trips measured so far; [lastRttMs] holds the latest. */
+    var rttSamples = 0L
+        private set
+    /** Tight JPEG can be decoded, so the JPEG quality pseudo-encodings can be offered. */
+    val jpegAvailable: Boolean get() = jpeg != null
     private val pings = mutableMapOf<Long, kotlin.time.TimeSource.Monotonic.ValueTimeMark>()
     private var pingSeq = 0L
 
@@ -479,7 +489,7 @@ class RfbClient(
                 fencesAnswered++
             } else if (n == 12 && payload.copyOfRange(0, 4).contentEquals(PING_TAG)) {
                 val id = (be32(payload, 4) shl 32) or be32(payload, 8)
-                pings.remove(id)?.let { lastRttMs = it.elapsedNow().inWholeMicroseconds / 1000.0 }
+                pings.remove(id)?.let { lastRttMs = it.elapsedNow().inWholeMicroseconds / 1000.0; rttSamples++ }
             }
             ServerEvent.Fence(flags, payload)
         }
@@ -514,6 +524,8 @@ class RfbClient(
     }
 
     private fun framebufferUpdate(): ServerEvent.Update {
+        val started = kotlin.time.TimeSource.Monotonic.markNow()   // the type byte has just arrived
+        val firstByte = r.bytesRead - 1
         r.skip(1)
         val count = r.u16()                                // 0xFFFF with LastRect means "until LastRect"
         var resized = false
@@ -549,7 +561,7 @@ class RfbClient(
         }
         updates++
         pendingPointer?.let { (px, py) -> pendingPointer = null; sendPointer(px, py, buttons) }
-        return ServerEvent.Update(n, resized, cursor, area)
+        return ServerEvent.Update(n, resized, cursor, area, r.bytesRead - firstByte, started.elapsedNow().inWholeNanoseconds)
     }
 
     companion object {

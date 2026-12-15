@@ -114,9 +114,19 @@ class DecoderTest {
         val img = image(W, H, rnd)
         val rects = listOf(Rect(0, 0, W, H), Rect(3, 5, 17, 33), Rect(W - 1, H - 1, 1, 1), Rect(40, 10, 64, 64), Rect(10, 70, 129, 20))
         val srv = Srv().handshake38None(W, H)
-        for (r in rects) { srv.update(1).rectHeader(r.x, r.y, r.w, r.h, enc); encode(srv, img, r, rnd) }
+        val sizes = mutableListOf<Int>()
+        for (r in rects) {
+            val before = srv.out.size()
+            srv.update(1).rectHeader(r.x, r.y, r.w, r.h, enc); encode(srv, img, r, rnd)
+            sizes += srv.out.size() - before
+        }
         val (c, t) = connected(srv)
-        for (r in rects) assertEquals(ServerEvent.Update(1, false, false, r.area), c.readMessage())
+        for ((i, r) in rects.withIndex()) {
+            val u = c.readMessage() as ServerEvent.Update
+            assertEquals(ServerEvent.Update(1, false, false, r.area), u.copy(bytes = 0, wireNanos = 0))
+            assertEquals(sizes[i].toLong(), u.bytes, "message size on the wire")
+            assertTrue(u.wireNanos > 0)
+        }
         for (i in img.indices) if (c.fb.pixels[i] != img[i]) throw AssertionError("${Encoding.name(enc)} seed $seed: pixel ${i % W},${i / W} differs")
         assertTrue(t.consumedAll)
         assertEquals(Rect(0, 0, W, H), c.fb.takeDirty().reduce { a, b -> a.union(b) })

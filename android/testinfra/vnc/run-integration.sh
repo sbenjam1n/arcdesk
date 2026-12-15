@@ -30,7 +30,8 @@ trap cleanup EXIT
 for server in "${servers[@]}"; do
   name="arcdesk-vnc-it-$server"
   docker rm -f "$name" >/dev/null 2>&1 || true
-  docker run --rm -d --name "$name" -p "127.0.0.1:$port:5901" -p "127.0.0.1:$tlsport:5902" -v "$certs:/certs:ro" \
+  # NET_ADMIN: the adaptive quality test shapes the container's link with tc
+  docker run --rm -d --name "$name" --cap-add NET_ADMIN -p "127.0.0.1:$port:5901" -p "127.0.0.1:$tlsport:5902" -v "$certs:/certs:ro" \
     -e SERVER="$server" -e VNC_PASSWORD=arcdesk1 arcdesk-vnc-test >/dev/null
   tls_server="127.0.0.1:$port"; probe='exec 3<>/dev/tcp/127.0.0.1/5901'
   if [[ "$server" == x11vnc ]]; then tls_server="127.0.0.1:$tlsport"; probe="$probe && exec 4<>/dev/tcp/127.0.0.1/5902"; fi

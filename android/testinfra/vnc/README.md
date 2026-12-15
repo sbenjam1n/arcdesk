@@ -13,6 +13,8 @@ cd android && VNC_PASSWORD=arcdesk1 ./gradlew :core:vncShot -Pargs="127.0.0.1 59
 
 The TigerVNC servers run with `-RawKeyboard=1`, so the scancode test can check the client's evdev-to-XT table against TigerVNC's own; `xclip` reads and sets the X clipboard for the clipboard test.
 
+For the adaptive quality test, `run-integration.sh` starts the container with `NET_ADMIN`. `start.sh` then sets eth0's MTU to 1500, and the test shapes the server's outgoing link with `tc` (a 3 Mbit/s token bucket) while `slideshow start` shows a new photo-like 640×480 image every 300 ms. The MTU matters: Docker Desktop gives containers 65535, and the token bucket drops every packet larger than its burst, so nothing gets through. Without `NET_ADMIN` the test is skipped.
+
 For the VeNCrypt (TLS) tests, `run-integration.sh` makes a throwaway CA and server certificate with `openssl` in `android/build/vnc-it/certs` and mounts it at `/certs`. With a certificate there, Xvnc and x0vncserver offer `X509Vnc` alongside `VncAuth` on port 5901. x11vnc's `-ssl` mode turns every unencrypted type off, so a second x11vnc offers `X509Vnc` on port 5902 (published on the next port up).
 
 What each server does differently, as the tests found:
@@ -31,6 +33,7 @@ What each server does differently, as the tests found:
 | Adds Shift for typed capitals and symbols | yes | yes | no: the client sends Shift |
 | Applies a pointer move while the client is not reading updates | yes | not always | yes |
 | VeNCrypt subtypes offered (with a certificate) | X509Vnc, X509None, VncAuth (as configured) | X509Vnc only (`-vencrypt nodh:only`), and only in `-ssl` mode | X509Vnc, VncAuth |
+| Adaptive quality at 3 Mbit/s (slideshow) | JPEG quality 4 after 2.3 s; uses 2.9 Mbit/s of the link with continuous updates | JPEG quality 4 after 2.3 s; uses 1.1 Mbit/s of the link with request and answer | not run (polling server) |
 | TLS details | TLS 1.3, any key type | TLS 1.3; needs an RSA key (0.9.16 fails on EC keys); waits about 1.5 s for a raw TLS client before sending its RFB version; one TLS setup at a time, so a client that leaves a failed connection open blocks the next | TLS 1.3, any key type |
 
 The port is published on 127.0.0.1 only. `--layout 3x1920x1080` asks the server for three monitors (mode C, index R§8.4).

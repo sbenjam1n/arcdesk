@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# slideshow start|stop: a different photo-like image every 300 ms over the middle of the desktop, so the
+# server always has something heavy to send (adaptive quality test, execution plan 3.10).
+set -euo pipefail
+case "${1:-start}" in
+  start)
+    if [[ ! -f /tmp/slide5.xwd ]]; then
+      for i in 0 1 2 3 4 5; do
+        ppmforge -clouds -seed $((i + 11)) -width 640 -height 480 > /tmp/slide.ppm 2>/dev/null
+        ppmrainbow -width 640 -height 480 red orange yellow green cyan magenta > /tmp/slide-rainbow.ppm 2>/dev/null
+        pamarith -multiply /tmp/slide.ppm /tmp/slide-rainbow.ppm | pnmtoxwd > /tmp/slide$i.xwd 2>/dev/null
+      done
+    fi
+    # each new window maps on top of the last, then the last one goes
+    nohup bash -c 'old=""; while true; do for i in 0 1 2 3 4 5; do
+        xwud -noclick -in /tmp/slide$i.xwd -geometry +700+200 & new=$!
+        sleep 0.3; [[ -n "$old" ]] && kill "$old" 2>/dev/null; old=$new
+      done; done' >/dev/null 2>&1 &
+    echo $! > /tmp/slideshow.pid ;;
+  stop)
+    if [[ -f /tmp/slideshow.pid ]]; then kill "$(cat /tmp/slideshow.pid)" 2>/dev/null || true; rm -f /tmp/slideshow.pid; fi
+    pkill -f "xwud -noclick -in /tmp/slide" || true ;;
+  *) echo "usage: slideshow start|stop" >&2; exit 2 ;;
+esac

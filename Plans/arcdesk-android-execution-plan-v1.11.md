@@ -1,9 +1,9 @@
 # ArcDesk for Android: Execution Plan
 
-Index Version: 1.10
+Index Version: 1.11
 Created: 2026-12-15
 Companion index: `Plans/arcdesk-android-implementation-v1.4.md` **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
-Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9). **[v1.9]** Every pseudo-encoding and input path in the plan is done and exercised against real servers (3.6, 3.8 done), including Unicode clipboard and keyboard scancodes. **[v1.10]** Phase 0 is done: the core builds for Android too, a placeholder app builds an APK, and CI runs the Android host tests (Robolectric) and lint.
+Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9). **[v1.9]** Every pseudo-encoding and input path in the plan is done and exercised against real servers (3.6, 3.8 done), including Unicode clipboard and keyboard scancodes. **[v1.10]** Phase 0 is done: the core builds for Android too, a placeholder app builds an APK, and CI runs the Android host tests (Robolectric) and lint. **[v1.11]** Adaptive quality works on a link shaped in Docker (3.10 done): lossless on an open link, JPEG within 2.3 s at 3 Mbit/s, lossless again when the link recovers.
 
 ---
 
@@ -168,6 +168,24 @@ As of 2026-12-15:
   - Finding: Robolectric installs Conscrypt as the first security provider, and the JDK's own TLS then fails to start. It asks for EC parameters and gets Conscrypt's, which refuse the binary-field curves. So under Robolectric, the test server uses Conscrypt too.
   - Lint: the core has the `com.android.lint` plugin. The app's lint also checks its dependencies, with warnings as errors. A planted API 34 call (`HexFormat`) in the core's Android code failed the build with NewApi against minSdk 29, then was removed.
     - `CustomX509TrustManager` is suppressed on `JvmTls.Trust`, with the reason in the code. That trust manager accepts only an exact SHA-256 pin, and otherwise defers to the platform's managers, host name included.
+- **[v1.11]** As of 2026-12-15 (`/loop`, ninth round):
+  - CI for v1.10 was green on all three jobs, the Android job included (0.4 confirmed).
+  - Done: 3.10. `QualityController` (commonMain, pure, time passed in) and `AdaptiveQuality`, which connects it to a client on the reader thread.
+    - Measurement: each `Update` event now carries its size on the wire and the time from its first byte to its last. The controller sums updates until it has 32 KB, divides bytes by time, and uses the median of the last three such samples. Fence round trips give the queueing delay: the latest minus the lowest in 30 s. `AdaptiveQuality` also reports the update rate and the received Mbit/s over two seconds (for MT-6).
+    - Decision: lossless (ZRLE first) needs 16 Mbit/s, as in TigerVNC's viewer. Below that, Tight first with JPEG quality 8, 6, 4 or 2 at floors of 8, 4, 2 and 0 Mbit/s. A level is entered 25% above its floor and left 25% below it. Down is immediate, after a 1 s hold. Up is one level per 4 s, and never while the queueing delay is over 150 ms. Fences go only to servers that have shown they support them; others would treat the message as a protocol error.
+    - Unit tests on a simulated link: it stays lossless at 100 Mbit/s and goes straight to JPEG quality 4 at 3 Mbit/s, within the two slow updates that take 3.2 s. It climbs back one level per hold. A link wandering 13–19 Mbit/s around the lossless boundary causes no changes, and a queue holds it from going up. The adapter tests check the SetEncodings and fence messages it sends.
+  - Docker test (`adaptiveQualityFollowsAShapedLink`, Xvnc and x11vnc): a slideshow of 640×480 photo-like images, a new one every 300 ms, for 8 s on the open link, then 15 s at 3 Mbit/s (`tc` token bucket inside the container), then 25 s restored. Results:
+
+    | | Open link | 3 Mbit/s | Restored |
+    |---|---|---|---|
+    | Xvnc | lossless; measured 118 Mbit/s | JPEG quality 4 after 2.3 s; measured 3.0 Mbit/s; 17.7 updates/s | quality 6, then 8 at 4.2 s, then lossless at 8.2 s |
+    | x11vnc | lossless; measured 100 Mbit/s | JPEG quality 4 after 2.3 s; measured 3.2 Mbit/s; 3.6 updates/s | quality 6 at 0.8 s, then 8 at 5.0 s, then lossless at 9.0 s |
+
+  - Finding: the throughput estimate matched the shaped rate within 7% on both servers, with or without fences. In this test the estimate came from update sizes and timing alone, which x11vnc also allows.
+  - Finding: at 3 Mbit/s Xvnc used 2.9 Mbit/s of the link (continuous updates, its own congestion control), x11vnc only 1.1 Mbit/s (one update per request, a round trip each). Continuous updates matter most on slow links; the app should always enable them where offered (5.6).
+  - Finding: Docker Desktop gives containers an MTU of 65535, and a `tc` token bucket then drops every packet (368 dropped, 342 bytes sent in a probe), because each is larger than its burst. `start.sh` now sets MTU 1500 when the container has `NET_ADMIN`. Turning segmentation offloads off did not help.
+  - Caveat, not yet seen: a link with a token bucket larger than the updates (some ISPs and Wi-Fi rate limiters) lets small updates through at full speed. The estimate could then read high while JPEG updates are small, and the controller would climb until the lossless updates empty the bucket. The 4 s hold per level limits how often that can happen. Watch for it in the Wi-Fi measurements (7.8).
+  - Tests: 113 JVM, 60 Android host (the controller and adapter tests run on both), 1 app. Each Docker server passes 12 integration tests (the adaptive one is skipped on x0vncserver, a polling server).
   - App (placeholder for 5.1): a plain Activity that lists the core's encodings. The 3.8 MB debug APK contains the core classes. It has no backups and no device transfer (`allowBackup=false` and data-extraction rules that exclude everything; 5.10 keeps secrets on the phone), the INTERNET permission, and a placeholder vector icon.
 
 ## Index Cross-Reference
@@ -352,7 +370,7 @@ Milestone M2. The RFB client lives in `core` (JVM-testable). Exit: rungs C-1 and
   - Apple Remote Desktop (30) and VeNCrypt (19), including certificate pinning.
   - *Refs:* VNC-03, VNC-04. *Depends:* 3.2, Q-5 (for testing against macOS). *Done when:* logs in to macOS Screen Sharing with a user account, and to a VeNCrypt-enabled Xvnc. `PF` `MAC` · Agent
   - **[v1.8]** VeNCrypt half done 2026-12-15: X509None, X509Vnc and X509Plain with pinning or CA plus host-name checks; logs in to VeNCrypt-enabled Xvnc, x0vncserver and x11vnc in the Docker matrix (see the v1.8 snapshot). Still to do: Apple Remote Desktop (30), which needs Q-5 to test against macOS.
-- [ ] **3.10 Adaptive quality and metrics.**
+- [x] **3.10 Adaptive quality and metrics.** **[v1.11]** Done 2026-12-15: `QualityController` and `AdaptiveQuality`; on a link shaped to 3 Mbit/s in Docker, Xvnc and x11vnc both go from lossless to JPEG quality 4 in 2.3 s and back to lossless in 8–9 s once it recovers (see the v1.11 snapshot). Over Wi-Fi it is measured in 7.8 (MT-6, MT-7).
   - Measure update rate, bandwidth and round-trip time (via Fence).
   - Switch between ZRLE and Tight+JPEG, and set the quality level, from those measurements.
   - *Refs:* R§8.6. *Depends:* 3.5, 3.6. *Done when:* a bandwidth-shaped test (`tc` in Docker) shows the controller adapting. `PF` · Agent
@@ -621,7 +639,7 @@ Scope is set by 7.1. If L0 works, 12.2 and 12.3 remain valuable as other-glasses
 | MT-3 | Render time per frame (GPU) | ≤4 ms on a recent flagship | GPU timer queries | R§19 | not measured |
 | MT-4 | Drift at rest after warm start | ≤0.5° per minute of yaw with saved bias | 10-minute still recording | R§5 | not measured |
 | MT-5 | Kotlin vs Python filter agreement | ≤0.01° per sample on every golden recording | golden tests (1.8) | R§25.3 | ~~not measured~~ **[v1.2]** met on the simulated recording (max difference 0.0); real recordings pending |
-| MT-6 | VNC update rate, 1080p text work over Wi-Fi | 30–60 updates/s | client metrics (3.10) | R§19 | not measured |
+| MT-6 | VNC update rate, 1080p text work over Wi-Fi | 30–60 updates/s | client metrics (3.10) | R§19 | not measured **[v1.11]** the metric exists (`AdaptiveQuality.updateRate`); in Docker at 3 Mbit/s with a photo slideshow: 17.7 updates/s on Xvnc, 3.6 on x11vnc; Wi-Fi waits on 7.8 |
 | MT-7 | VNC input-to-update latency on the LAN | ≤80 ms median | Fence round-trip + timestamped echo test | R§19, R8 | not measured |
 | MT-8 | Three 1080p remote screens | glasses render rate stays within MT-2 | 8.6 session | R§19 | not measured |
 | MT-9 | Decoder robustness | 0 crashes after 10⁷ fuzz iterations per decoder | Jazzer (3.11) | VNC-30, R12 | ~~not measured~~ **[v1.7]** 0 failures in 3×10⁵ mutation runs across all decoders (no coverage guidance; not yet MT-9) |
@@ -667,7 +685,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 | R5 | Shizuku API drift | 10.3 matrix failures | 10.3 | Agent | Open |
 | R6 | GPL contamination | 0.2 finds a GPL dependency | 0.2, D7 | Agent | Mitigated by design |
 | R7 | VNC server diversity | 3.1 or 3.9 failures | 3.1, 3.9, 3.14 | Agent | Open |
-| R8 | Wi-Fi latency and jitter | MT-6 or MT-7 missed | 3.10, 7.8 | Agent | Open |
+| R8 | Wi-Fi latency and jitter | MT-6 or MT-7 missed | 3.10, 7.8 **[v1.11]** (3.10 done: quality follows the link; a large token bucket could make it climb too early, see the v1.11 snapshot) | Agent | Open |
 | R9 | Text legibility | MT-16 missed | 1.10, 5.2, 3.7 | Agent | Open |
 | R10 | Play Store policy | Play submission | 10.4, 13.5 | User | Open |
 | R11 | MediaProjection rules | 9.1 friction | 9.1 | Agent | Open |
@@ -701,6 +719,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-15 | 1.11 | Done: 3.10. `QualityController` and `AdaptiveQuality` pick lossless or JPEG quality from per-update throughput, with fence round trips as a guard. On a link shaped to 3 Mbit/s with `tc` in Docker, Xvnc and x11vnc go to JPEG quality 4 in 2.3 s and back to lossless 8–9 s after the link recovers. Throughput estimates are within 7% of the shaped rate. Findings: continuous updates use 2.9 of 3 Mbit/s, request and answer only 1.1. Docker Desktop's MTU of 65535 breaks `tc` shaping, so the container sets 1500. CI for v1.10 was green. Tests: 113 JVM, 60 Android host, 1 app; 12 integration tests per server. |
 | 2026-12-15 | 1.10 | Done: 0.3 and 0.4. The core builds for Android (AGP 9.5.3 KMP library plugin, minSdk 29, compileSdk 37) with shared Java code in `javaMain`; Gradle 9.9.4, Kotlin 2.5.0. Added `AndroidJpegDecoder` and a placeholder `app`. Under Robolectric, recorded sessions replay identically with Android's JPEG decoder, and the TLS tests pass with Conscrypt. Lint covers the core's Android code and refuses calls above minSdk. Findings: three JDK 9 APIs missing on Android in the TLS code; Robolectric's Conscrypt breaks the JDK's TLS. Tests: 102 JVM, 50 Android host, 1 app. |
 | 2026-12-15 | 1.9 | Done: 3.6 (XCursor, Cursor With Alpha, QEMU extended key events with an evdev-to-XT table checked against TigerVNC) and 3.8 (extended clipboard, UTF-8 both ways on Xvnc). Findings: TigerVNC uses scancodes only with RawKeyboard=1; libvncserver advertises the extended clipboard that x11vnc cannot use (the client sends Latin-1 first to such servers); x0vncserver 1.12 has no clipboard. Corrected: x0vncserver sends cursor shapes once the cursor changes. `android/core` has 102 tests. |
 | 2026-12-15 | 1.8 | 3.9: VeNCrypt half done (X509 subtypes, pinning, CA plus host-name checks, `requireEncryption`), tested against all three Docker servers over TLS 1.3; ARD still waits on Q-5. Findings: no anonymous TLS on the JVM or Android; x11vnc needs RSA and sets up one TLS connection at a time. Fix: the handshake closes the connection on failure. Explained the v1.7 x11vnc CI failure (xterm's text cursor). `android/core` has 91 tests. |
