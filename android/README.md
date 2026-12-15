@@ -2,16 +2,16 @@
 
 This directory holds the Android version of ArcDesk:
 
-- [Implementation index](../Plans/arcdesk-android-implementation-v1.6.md): the design.
-- [Execution plan](../Plans/arcdesk-android-execution-plan-v1.13.md): the tasks and their status.
+- [Implementation index](../Plans/arcdesk-android-implementation-v1.7.md): the design.
+- [Execution plan](../Plans/arcdesk-android-execution-plan-v1.14.md): the tasks and their status.
 
 ## Layout
 
 | Module | What | Status |
 |---|---|---|
-| `core` | Kotlin Multiplatform core with a JVM and an Android target. Contains the glasses protocols (RayNeo, XREAL), head-tracking fusion and pose, the [ADIM sample format](../docs/adim-format.md), config (the same JSON as desktop ArcDesk), screen geometry, multi-source fusion, the VNC (RFB) client in `dev.arcdesk.core.vnc`, and the SSH service in `dev.arcdesk.core.ssh` (sshj with BouncyCastle: one connection per host with reconnects, host-key checks, key generation and import, shells and VNC tunnels). The JVM and Android targets share the TLS, socket, zlib and SSH code (`javaMain`). Android decodes Tight JPEG with BitmapFactory. | Both targets build; 140 JVM tests, 82 Android host tests (Robolectric) |
+| `core` | Kotlin Multiplatform core with a JVM and an Android target. Contains the glasses protocols (RayNeo, XREAL), head-tracking fusion and pose, the [ADIM sample format](../docs/adim-format.md), config (the same JSON as desktop ArcDesk), screen geometry, multi-source fusion, the VNC (RFB) client in `dev.arcdesk.core.vnc`, the SSH service in `dev.arcdesk.core.ssh` (sshj with BouncyCastle: one connection per host with reconnects, host-key checks, key generation and import, shells and VNC tunnels), and the terminal emulator in `dev.arcdesk.core.term` (xterm-compatible, checked against recordings of vim, htop, tmux and vttest). The JVM and Android targets share the TLS, socket, zlib and SSH code (`javaMain`). Android decodes Tight JPEG with BitmapFactory. | Both targets build; 160 JVM tests, 102 Android host tests (Robolectric) |
 | `app` | the Android app (minSdk 29) | A placeholder Activity that links the core, so the APK, lint and CI cover the Android side. The real app is execution plan phase 5. |
-| `testinfra` | Docker VNC and SSH servers for the protocol tests | [`vnc/`](testinfra/vnc/README.md): TigerVNC Xvnc, x11vnc, x0vncserver; [`ssh/`](testinfra/ssh): OpenSSH with the VNC desktop behind it on localhost only (`run-ssh-tests.sh`) |
+| `testinfra` | Docker VNC and SSH servers for the protocol tests | [`vnc/`](testinfra/vnc/README.md): TigerVNC Xvnc, x11vnc, x0vncserver; [`ssh/`](testinfra/ssh): OpenSSH with the VNC desktop behind it on localhost only (`run-ssh-tests.sh`); [`term/`](testinfra/term/README.md): recordings of real programs in tmux for the terminal emulator |
 | `spikes` | Throwaway comparisons that settle a decision, kept so they can be rerun | [`ssh/`](spikes/ssh/README.md): sshj against Apache MINA SSHD (D4: sshj with BouncyCastle) |
 
 ## Build and test
@@ -25,7 +25,7 @@ cd android
 ./gradlew :app:assembleDebug
 ```
 
-The Android host tests run under Robolectric with its native graphics and Conscrypt. That means they exercise Android's own JPEG decoder and TLS provider on the build machine: every recorded VNC session is replayed through `AndroidJpegDecoder`, and the VeNCrypt and SSH tests are repeated with Conscrypt. Lint checks the core's Android code against minSdk 29 and treats warnings as errors.
+The Android host tests run under Robolectric with its native graphics and Conscrypt. That means they exercise Android's own JPEG decoder and TLS provider on the build machine: every recorded VNC session is replayed through `AndroidJpegDecoder`, and the VeNCrypt and SSH tests are repeated with Conscrypt. The terminal recordings in `testdata/term` are replayed on both targets. Lint checks the core's Android code against minSdk 29 and treats warnings as errors.
 
 The VNC client is also tested against three real VNC servers in Docker (TigerVNC Xvnc, x11vnc, x0vncserver). The decoded desktop must equal the server's own screenshot pixel for pixel, a three-monitor layout must come back on request (Xvnc), and pointer, wheel and typed input must arrive in the X server exactly as sent. Encrypted connections (VeNCrypt over TLS) are tested against all three with a throwaway certificate: an unknown certificate must be refused and its fingerprint reported, and a pinned one must carry a pixel-exact session. Cursor shapes, keyboard scancodes and the clipboard (UTF-8 where the server allows it) are checked inside the X server too. The adaptive quality controller is tested on a link shaped with `tc`: it must leave lossless encoding for JPEG when the link drops to 3 Mbit/s, and return when the link recovers:
 

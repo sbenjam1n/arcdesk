@@ -69,3 +69,8 @@ class AndroidSshTest : dev.arcdesk.core.ssh.SshTests()
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35])
 class AndroidSshKeysTest : dev.arcdesk.core.ssh.SshKeysTests()
+
+/** The terminal recordings (execution plan 4.6) through the Android target's build of the emulator. */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class AndroidTermFixtureReplayTest : dev.arcdesk.core.term.TermFixtureReplay()

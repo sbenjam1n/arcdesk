@@ -18,3 +18,10 @@ Server sessions recorded from the Docker VNC servers in `android/testinfra/vnc` 
 - `RfbFixtureReplayTest` replays them with no server: the same messages must produce the same framebuffer.
 - `RfbFuzzTest` mutates them (and small synthetic sessions) to fuzz the decoders.
 - To record them again (needs Docker): `android/testinfra/vnc/run-integration.sh --capture`.
+
+## `term/`: recorded terminal sessions
+
+Real programs run in a tmux pane of a fixed size, recorded by `android/testinfra/term/record.sh`: bash with readline, vim, htop, tmux inside tmux, and vttest's cursor-movement and screen-feature menus. Each `*.raw.gz` is everything the program wrote. Each `*.json` lists checkpoints: after how many bytes, what tmux showed (`capture-pane -p`, and `-e` with attributes), where the cursor was, and whether the alternate screen was on; plus any resizes.
+
+- `TermFixtureReplayTest` (and `AndroidTermFixtureReplayTest`) replays them through ArcDesk's emulator: each checkpoint must match tmux cell by cell, text and attributes. Where tmux differs from xterm (four vttest screens, listed in `TmuxDeviations` with the reason), the emulator is held to vttest's own description instead.
+- To record them again (needs Docker): `android/testinfra/term/record.sh [bash vim htop tmux vttest]`.
