@@ -24,6 +24,11 @@ xterm -geometry 90x24+60+60 -fa Monospace -fs 13 -bg '#101820' -fg '#e0e8f0' \
       -e bash -c 'echo "ArcDesk VNC test server ('"$server"')"; echo; for i in $(seq 1 12); do echo "line $i: The quick brown fox jumps over the lazy dog 0123456789"; done; exec cat > /tmp/typed' &
 xclock -geometry 260x260+1500+700 -update 1 &
 xeyes -geometry 200x150+1600+100 &
+# a photo-like area (fractal clouds, thousands of colours) so servers use JPEG and the gradient filter
+ppmforge -clouds -seed 7 -width 400 -height 300 > /tmp/clouds.ppm 2>/dev/null
+ppmrainbow -width 400 -height 300 red orange yellow green cyan magenta > /tmp/rainbow.ppm 2>/dev/null
+pamarith -multiply /tmp/clouds.ppm /tmp/rainbow.ppm | pnmtoxwd > /tmp/photo.xwd 2>/dev/null
+xwud -noclick -in /tmp/photo.xwd -geometry +1050+300 &
 
 case "$server" in
   x11vnc) x11vnc -display :1 -rfbport 5901 -forever -shared -noipv6 -quiet "${auth_x11vnc[@]}" & ;;

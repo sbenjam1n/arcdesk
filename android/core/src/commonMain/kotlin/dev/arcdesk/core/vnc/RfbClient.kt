@@ -17,7 +17,9 @@ sealed interface ServerEvent {
     data class Update(val rects: Int, val resized: Boolean, val cursorChanged: Boolean, val changedArea: Long = 0) : ServerEvent
     data object Bell : ServerEvent
     data class CutText(val text: String) : ServerEvent
+    /** A server Fence. Requests are answered automatically before this is returned. */
     data class Fence(val flags: Long, val payload: ByteArray) : ServerEvent
+    /** The server supports continuous updates (first one), or has stopped them (after a disable). */
     data object EndOfContinuousUpdates : ServerEvent
     data object ColourMap : ServerEvent
 }
@@ -34,9 +36,24 @@ class RfbClient(
     private val password: () -> String? = { null },
     private val shared: Boolean = true,
     /** Encodings to offer, most preferred first; pseudo-encodings are appended automatically. */
-    private val preferred: List<Int> = listOf(Encoding.ZRLE, Encoding.HEXTILE, Encoding.ZLIB, Encoding.TRLE, Encoding.COPY_RECT, Encoding.RAW),
+    preferred: List<Int> = DEFAULT_ENCODINGS,
+    /** Needed for Tight JPEG; without it no JPEG quality level is offered, so Tight stays lossless. */
+    private val jpeg: JpegDecoder? = null,
+    /** JPEG quality level 0–9 (Tight); null = lossless only. Ignored without [jpeg]. */
+    jpegQuality: Int? = null,
+    /** zlib effort 0–9 for ZRLE, Zlib and Tight; null = the server's default. */
+    compressLevel: Int? = null,
+    /** Offer ContinuousUpdates and Fence (index VNC-24); fences are then answered automatically. */
+    private val offerContinuousUpdates: Boolean = true,
 ) {
     private val r = RfbReader(transport)
+
+    var preferred: List<Int> = preferred
+        private set
+    var jpegQuality: Int? = jpegQuality?.also { require(it in 0..9) }
+        private set
+    var compressLevel: Int? = compressLevel?.also { require(it in 0..9) }
+        private set
 
     var serverVersion = ""
         private set
@@ -68,6 +85,24 @@ class RfbClient(
     private val zlib by zlibLazy
     private val zrle by zrleLazy
     private val trle by lazy { TileRleDecoder(16, allowPaletteReuse = true) }
+    private val tightLazy = lazy { TightDecoder(jpeg) }
+    private val tight by tightLazy
+    /** Tight rectangles per method (fill, jpeg, copy, palette, gradient). */
+    val tightStats: Map<String, Long> get() = if (tightLazy.isInitialized()) tight.stats else emptyMap()
+
+    /** The server sent EndOfContinuousUpdates, so EnableContinuousUpdates may be used. */
+    var continuousUpdatesSupported = false
+        private set
+    var continuousUpdatesActive = false
+        private set
+    /** Server fence requests answered so far. */
+    var fencesAnswered = 0L
+        private set
+    /** Round-trip time of the last [pingFence], in milliseconds (index R§8.6). */
+    var lastRttMs: Double? = null
+        private set
+    private val pings = mutableMapOf<Long, kotlin.time.TimeSource.Monotonic.ValueTimeMark>()
+    private var pingSeq = 0L
 
     // ------------------------------------------------------------------ handshake
 
@@ -135,9 +170,20 @@ class RfbClient(
         throw RfbException("authentication failed" + if (reason.isNotEmpty()) ": $reason" else "")
     }
 
-    private fun encodingList(): List<Int> = preferred + listOf(
-        Encoding.EXTENDED_DESKTOP_SIZE, Encoding.DESKTOP_SIZE, Encoding.LAST_RECT, Encoding.CURSOR, Encoding.DESKTOP_NAME,
-    )
+    private fun encodingList(): List<Int> = buildList {
+        addAll(preferred)
+        addAll(listOf(Encoding.EXTENDED_DESKTOP_SIZE, Encoding.DESKTOP_SIZE, Encoding.LAST_RECT, Encoding.CURSOR, Encoding.DESKTOP_NAME))
+        if (offerContinuousUpdates) { add(Encoding.FENCE); add(Encoding.CONTINUOUS_UPDATES) }
+        if (jpeg != null) jpegQuality?.let { add(Encoding.QUALITY_LEVEL_0 + it) }
+        compressLevel?.let { add(Encoding.COMPRESS_LEVEL_0 + it) }
+    }
+
+    /** Change encodings, JPEG quality or compression mid-session (adaptive quality, 3.10); re-sends SetEncodings. */
+    fun configureEncodings(preferred: List<Int> = this.preferred, jpegQuality: Int? = this.jpegQuality, compressLevel: Int? = this.compressLevel) {
+        require(jpegQuality == null || jpegQuality in 0..9); require(compressLevel == null || compressLevel in 0..9)
+        this.preferred = preferred; this.jpegQuality = jpegQuality; this.compressLevel = compressLevel
+        setEncodings(encodingList())
+    }
 
     // ------------------------------------------------------------------ client messages
 
@@ -238,10 +284,35 @@ class RfbClient(
         transport.write(w.toByteArray())
     }
 
+    /**
+     * Ask the server to send updates for the area whenever it changes, without update requests (index
+     * VNC-24). Needs [continuousUpdatesSupported]. After a disable the server confirms with
+     * EndOfContinuousUpdates. After a resize, enable again for the new size.
+     */
+    fun enableContinuousUpdates(enable: Boolean = true, x: Int = 0, y: Int = 0, w: Int = fb.width, h: Int = fb.height) {
+        check(!enable || continuousUpdatesSupported) { "the server has not offered continuous updates" }
+        transport.write(RfbWriter().u8(150).u8(if (enable) 1 else 0).u16(x).u16(y).u16(w).u16(h).toByteArray())
+        if (enable) continuousUpdatesActive = true
+    }
+
+    /** Send a fence request; the server echoes it, and [lastRttMs] is set when the echo arrives. */
+    fun pingFence() {
+        val id = ++pingSeq
+        pings[id] = kotlin.time.TimeSource.Monotonic.markNow()
+        if (pings.size > 16) pings.remove(pings.keys.min())
+        val payload = RfbWriter().bytes(PING_TAG).s32((id ushr 32).toInt()).s32(id.toInt()).toByteArray()
+        writeFence(FENCE_REQUEST, payload)
+    }
+
+    private fun writeFence(flags: Long, payload: ByteArray) {
+        transport.write(RfbWriter().u8(248).pad(3).s32(flags.toInt()).u8(payload.size).bytes(payload).toByteArray())
+    }
+
     fun close() {
         transport.close()
         if (zlibLazy.isInitialized()) zlib.close()
         if (zrleLazy.isInitialized()) zrle.close()
+        if (tightLazy.isInitialized()) tight.close()
     }
 
     // ------------------------------------------------------------------ server messages
@@ -264,13 +335,27 @@ class RfbClient(
                 ServerEvent.CutText(CharArray(b.size) { (b[it].toInt() and 0xFF).toChar() }.concatToString())
             }
         }
-        150 -> ServerEvent.EndOfContinuousUpdates
+        150 -> {
+            if (!continuousUpdatesSupported) continuousUpdatesSupported = true else continuousUpdatesActive = false
+            ServerEvent.EndOfContinuousUpdates
+        }
         248 -> {
             r.skip(3)
             val flags = r.u32()
             val n = r.u8()
             if (n > 64) throw RfbException("fence payload too long")
-            ServerEvent.Fence(flags, r.bytes(n))
+            val payload = r.bytes(n)
+            serverSupports += Encoding.FENCE
+            if (flags and FENCE_REQUEST != 0L) {
+                // This client handles messages in order, so BlockBefore and BlockAfter hold trivially;
+                // SyncNext is not supported and is cleared, as the spec allows.
+                writeFence(flags and (FENCE_BLOCK_BEFORE or FENCE_BLOCK_AFTER), payload)
+                fencesAnswered++
+            } else if (n == 12 && payload.copyOfRange(0, 4).contentEquals(PING_TAG)) {
+                val id = (be32(payload, 4) shl 32) or be32(payload, 8)
+                pings.remove(id)?.let { lastRttMs = it.elapsedNow().inWholeMicroseconds / 1000.0 }
+            }
+            ServerEvent.Fence(flags, payload)
         }
         else -> throw RfbException("unknown server message type $type")
     }
@@ -295,6 +380,7 @@ class RfbClient(
                 Encoding.ZLIB -> zlib.decode(r, fb, rect)
                 Encoding.TRLE -> trle.decode(r, fb, rect)
                 Encoding.ZRLE -> zrle.decode(r, fb, rect)
+                Encoding.TIGHT -> tight.decode(r, fb, rect)
                 Encoding.LAST_RECT -> { serverSupports += enc; break }
                 Encoding.CURSOR -> { fb.cursor = CursorDecoder.decode(r, x, y, w, h); cursor = true; serverSupports += enc; continue }
                 Encoding.DESKTOP_SIZE -> { fb.resize(w, h); resized = true; serverSupports += enc; continue }
@@ -308,6 +394,16 @@ class RfbClient(
         updates++
         pendingPointer?.let { (px, py) -> pendingPointer = null; sendPointer(px, py, buttons) }
         return ServerEvent.Update(n, resized, cursor, area)
+    }
+
+    companion object {
+        val DEFAULT_ENCODINGS = listOf(Encoding.ZRLE, Encoding.TIGHT, Encoding.HEXTILE, Encoding.ZLIB, Encoding.TRLE, Encoding.COPY_RECT, Encoding.RAW)
+        const val FENCE_BLOCK_BEFORE = 1L
+        const val FENCE_BLOCK_AFTER = 2L
+        const val FENCE_SYNC_NEXT = 4L
+        const val FENCE_REQUEST = 0x80000000L
+        private val PING_TAG = "ADpg".encodeToByteArray()
+        private fun be32(b: ByteArray, o: Int): Long = (0 until 4).fold(0L) { acc, i -> (acc shl 8) or (b[o + i].toLong() and 0xFF) }
     }
 
     /** ExtendedDesktopSize: x = reason (0 server, 1 this client, 2 another client), y = status. */

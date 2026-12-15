@@ -23,8 +23,17 @@ for server in "${servers[@]}"; do
   [[ -n "$ok" ]] || { docker logs "$name" | tail -20; echo "$server did not start" >&2; exit 1; }
   sleep 2   # let the xterm draw
   version="$(docker exec "$name" sh -c "case $server in xvnc) Xvnc -version 2>&1 | grep -m1 -i tigervnc;; x0vncserver) x0vncserver -version 2>&1 | grep -m1 -i tigervnc;; x11vnc) x11vnc -version 2>/dev/null | head -1;; esac")"
+  status=0
   (cd "$android" && ARCDESK_VNC_SERVER="127.0.0.1:$port" ARCDESK_VNC_KIND="$server" ARCDESK_VNC_EXEC="docker exec $name" VNC_PASSWORD=arcdesk1 \
-     ./gradlew :core:jvmTest --tests 'dev.arcdesk.core.vnc.VncServerIntegrationTest' --rerun --console=plain -q)
+     ./gradlew :core:jvmTest --tests 'dev.arcdesk.core.vnc.VncServerIntegrationTest' --rerun --console=plain -q) || status=$?
+  # keep each server's results: the next run overwrites Gradle's
+  mkdir -p "$android/build/vnc-it"
+  cp "$android/core/build/test-results/jvmTest/TEST-dev.arcdesk.core.vnc.VncServerIntegrationTest.xml" "$android/build/vnc-it/$server.xml" 2>/dev/null || true
+  if [[ $status -ne 0 ]]; then
+    echo "VNC integration tests FAILED against $server: $version (results in android/build/vnc-it/$server.xml)" >&2
+    docker logs "$name" 2>&1 | tail -20 >&2
+    exit $status
+  fi
   echo "VNC integration tests passed against $server: $version"
   docker rm -f "$name" >/dev/null 2>&1 || true
 done

@@ -29,22 +29,27 @@ class VncServerIntegrationTest {
 
     /** Encodings each server sends when asked for them alone (the first is the reference). */
     private val serverEncodings = mapOf(
-        "xvnc" to listOf(Encoding.ZRLE, Encoding.HEXTILE, Encoding.RAW),
-        "x0vncserver" to listOf(Encoding.ZRLE, Encoding.HEXTILE, Encoding.RAW),
-        "x11vnc" to listOf(Encoding.ZRLE, Encoding.HEXTILE, Encoding.ZLIB, Encoding.RAW),
+        "xvnc" to listOf(Encoding.ZRLE, Encoding.TIGHT, Encoding.HEXTILE, Encoding.RAW),
+        "x0vncserver" to listOf(Encoding.ZRLE, Encoding.TIGHT, Encoding.HEXTILE, Encoding.RAW),
+        "x11vnc" to listOf(Encoding.ZRLE, Encoding.TIGHT, Encoding.HEXTILE, Encoding.ZLIB, Encoding.RAW),
     )
     private val canSetLayout = kind == "xvnc"
     /** x11vnc passes X buttons 1–5 only, so there is no horizontal wheel (6, 7) through it. */
     private val wheelButtons = if (kind == "x11vnc") listOf(4, 5) else listOf(4, 5, 6, 7)
     private val detectsWindowCopies = kind == "xvnc"
+    /** TigerVNC uses JPEG only for photo-like areas; x11vnc also uses it for anti-aliased text. */
+    private val jpegOnlyForPhotos = kind != "x11vnc"
 
     // xclock redraws every second and xeyes follows the pointer; the rest of the test desktop is static
     private val dynamic = listOf(Rect(1490, 690, 285, 285), Rect(1590, 90, 230, 175))
+    /** The photo-like window (fractal clouds times a rainbow), where servers choose JPEG or the gradient filter. */
+    private val photo = Rect(1050, 300, 400, 300)
 
-    private fun connect(encodings: List<Int>? = null): RfbClient {
+    private fun connect(encodings: List<Int>? = null, jpegQuality: Int? = null, compressLevel: Int? = null): RfbClient {
         val (host, port) = server!!.split(":")
         val t = SocketTransport(host, port.toInt(), readTimeoutMs = 10_000)
-        val c = if (encodings == null) RfbClient(t, password = { password }) else RfbClient(t, password = { password }, preferred = encodings)
+        val c = RfbClient(t, password = { password }, preferred = encodings ?: RfbClient.DEFAULT_ENCODINGS,
+                          jpeg = ImageIoJpegDecoder.takeIf { jpegQuality != null }, jpegQuality = jpegQuality, compressLevel = compressLevel)
         c.handshake()
         // Until the cursor moves to where this client points, TigerVNC draws the pointer into the
         // framebuffer itself, which xwd leaves out; placePointer makes it send a cursor shape instead.
@@ -91,14 +96,20 @@ class VncServerIntegrationTest {
         return out
     }
 
-    private fun eventually(what: String, timeoutMs: Long = 4000, check: () -> Boolean) {
+    /** Wait for [check], keeping [c] serviced meanwhile (an update request and its answer per round), as a live client would. */
+    private fun eventually(c: RfbClient, what: String, timeoutMs: Long = 5000, check: () -> Boolean) {
         val end = System.currentTimeMillis() + timeoutMs
-        while (!check()) { if (System.currentTimeMillis() > end) fail("timed out waiting for $what"); Thread.sleep(100) }
+        while (!check()) {
+            if (System.currentTimeMillis() > end) fail("$kind: timed out waiting for $what")
+            c.requestUpdate(); waitForUpdate(c)
+        }
     }
 
+    private fun serverScreenshot() = ImageIO.read(ByteArrayInputStream(inServer("xwd -root -silent | xwdtopnm 2>/dev/null | pnmtopng")))
+        ?: error("server screenshot produced no image")
+
     private fun assertMatchesServerScreenshot(c: RfbClient) {
-        val img = ImageIO.read(ByteArrayInputStream(inServer("xwd -root -silent | xwdtopnm 2>/dev/null | pnmtopng")))
-            ?: error("server screenshot produced no image")
+        val img = serverScreenshot()
         assertEquals(c.fb.width, img.width); assertEquals(c.fb.height, img.height)
         var diff = 0
         var box: Rect? = null
@@ -131,13 +142,15 @@ class VncServerIntegrationTest {
         if (server == null) return
         val encodings = serverEncodings.getValue(kind)
         val ref = connect(listOf(encodings[0]))
-        for (enc in encodings.drop(1)) {
-            val c = connect(listOf(enc))
+        // Tight twice: default effort, then compression level 9 (which changes the methods some servers pick)
+        for ((enc, level) in encodings.drop(1).map { it to null } + (Encoding.TIGHT to 9)) {
+            val c = connect(listOf(enc), compressLevel = level)
             assertTrue((c.encodingsSeen[enc] ?: 0) > 0, "$kind didn't use ${Encoding.name(enc)}: ${c.encodingsSeen}")
             var diff = 0
             for (y in 0 until ref.fb.height) for (x in 0 until ref.fb.width)
                 if (!masked(x, y) && ref.fb.pixel(x, y) != c.fb.pixel(x, y)) diff++
             assertEquals(0, diff, "$kind: ${Encoding.name(enc)} differs from ${Encoding.name(encodings[0])}")
+            if (enc == Encoding.TIGHT) println("$kind: lossless Tight (compress level ${level ?: "default"}) methods ${c.tightStats}")
             c.close()
         }
         ref.close()
@@ -158,6 +171,72 @@ class VncServerIntegrationTest {
         c.requestUpdate()
         while (c.fb.width != 1920) { waitForUpdate(c); c.requestUpdate() }
         assertEquals(DesktopSizeStatus.OK, c.lastResizeStatus)
+        c.close()
+    }
+
+    /** Tight with JPEG: the photo arrives as JPEG, close to the server's own screenshot, in far fewer bytes. */
+    @Test fun tightJpegIsCloseToTheServerScreenshot() {
+        if (server == null || exec == null) return
+        val lossless = connect(listOf(Encoding.ZRLE))
+        val losslessBytes = lossless.bytesReceived
+        lossless.close()
+        val c = connect(listOf(Encoding.TIGHT), jpegQuality = 6)
+        val jpegs = c.tightStats["jpeg"] ?: 0
+        // (byte counts include TigerVNC's later lossless refresh of JPEG areas, so they are not a bandwidth comparison)
+        println("$kind: Tight q6 methods ${c.tightStats}; ${c.bytesReceived} bytes; ZRLE connection $losslessBytes bytes")
+        assertTrue(jpegs > 0, "$kind sent no JPEG for the photo: ${c.tightStats}")
+        val img = serverScreenshot()
+        var sumIn = 0L; var nIn = 0L; var sumOut = 0L; var nOut = 0L; var maxOut = 0
+        for (y in 0 until img.height) for (x in 0 until img.width) {
+            if (masked(x, y)) continue
+            val a = img.getRGB(x, y); val b = c.fb.pixel(x, y)
+            val e = (0..2).sumOf { kotlin.math.abs(((a ushr (8 * it)) and 0xFF) - ((b ushr (8 * it)) and 0xFF)) }
+            if (x >= photo.x && x < photo.right && y >= photo.y && y < photo.bottom) { sumIn += e; nIn++ }
+            else { sumOut += e; nOut++; maxOut = maxOf(maxOut, e) }
+        }
+        val meanIn = sumIn / 3.0 / nIn
+        val meanOut = sumOut / 3.0 / nOut
+        println("$kind: JPEG error per channel: photo mean %.2f; elsewhere mean %.4f, max %d".format(meanIn, meanOut, maxOut))
+        assertTrue(meanIn < 6.0, "$kind: photo too far from the server's pixels (mean $meanIn per channel)")
+        if (jpegOnlyForPhotos) assertTrue(meanOut < 0.05, "$kind: lossy outside the photo (mean $meanOut per channel)")
+        else assertTrue(meanOut < 2.0, "$kind: too far from the server's pixels outside the photo (mean $meanOut per channel)")
+        c.close()
+    }
+
+    /** Continuous updates: changes arrive with no update requests; fences are answered; a ping measures RTT. */
+    @Test fun continuousUpdatesWithoutRequests() {
+        if (server == null) return
+        val c = connect()
+        if (kind == "x11vnc") { println("x11vnc: continuous updates supported = ${c.continuousUpdatesSupported}"); c.close(); return }
+        assertTrue(c.continuousUpdatesSupported, "$kind did not offer continuous updates")
+        c.enableContinuousUpdates()
+        fun readFor(ms: Long): Int {
+            val end = System.currentTimeMillis() + ms
+            var n = 0
+            while (System.currentTimeMillis() < end) if (c.readMessage() is ServerEvent.Update) n++
+            return n
+        }
+        // drain whatever answers the update requests connect() left open, then count unrequested updates
+        readFor(500)
+        val ticks = readFor(2500)
+        assertTrue(ticks >= 2, "$kind: only $ticks updates in 2.5 s with continuous updates on")
+        if (exec != null) {
+            try {
+                inServer("xdotool search --class xterm windowmove 200 140")
+                readFor(1500)
+                assertMatchesServerScreenshot(c)
+            } finally {
+                inServer("xdotool search --class xterm windowmove 60 60")
+            }
+        }
+        c.pingFence()
+        val end = System.currentTimeMillis() + 3000
+        while (c.lastRttMs == null && System.currentTimeMillis() < end) c.readMessage()
+        println("$kind: continuous updates: $ticks updates in 2.5 s; fences answered ${c.fencesAnswered}; ping RTT ${c.lastRttMs} ms")
+        assertTrue(c.lastRttMs != null, "$kind: no answer to a fence ping")
+        c.enableContinuousUpdates(false)
+        while (c.readMessage() != ServerEvent.EndOfContinuousUpdates) Unit
+        assertTrue(!c.continuousUpdatesActive)
         c.close()
     }
 
@@ -204,17 +283,17 @@ class VncServerIntegrationTest {
 
         // pointer position
         c.pointer(480, 400, 0)
-        eventually("pointer at 480,400") { String(inServer("xdotool getmouselocation")).startsWith("x:480 y:400") }
+        eventually(c, "pointer at 480,400") { String(inServer("xdotool getmouselocation")).startsWith("x:480 y:400") }
 
         // typed text reaches the xterm under the pointer, which writes it to /tmp/typed
         val text = "Hello, ArcDesk ${Random.nextInt(1000, 9999)}! (#1 & \"2\")"
         assertEquals(text.length + 1, c.typeText(text + "\n"))
-        eventually("typed text in the xterm") { text in String(inServer("cat /tmp/typed")) }
+        eventually(c, "typed text in the xterm") { text in String(inServer("cat /tmp/typed")) }
         // bare keysyms, with the server adding Shift itself (x0vncserver 1.12 drops characters instead)
         if (kind != "x0vncserver") {
             val bare = "Bare Keysyms ${Random.nextInt(1000, 9999)}! (#1 & \"2\")"
             c.typeText(bare + "\n", shiftHint = false)
-            eventually("bare-keysym text in the xterm") { bare in String(inServer("cat /tmp/typed")) }
+            eventually(c, "bare-keysym text in the xterm") { bare in String(inServer("cat /tmp/typed")) }
         }
         c.close()
     }

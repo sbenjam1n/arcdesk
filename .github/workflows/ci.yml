@@ -60,3 +60,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v6
       - name: Integration tests vs Xvnc, x11vnc, x0vncserver (execution plan 3.1, 3.8; rungs C-1/C-2)
         run: android/testinfra/vnc/run-integration.sh
+      - name: Keep the per-server results of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: vnc-integration-results
+          path: android/build/vnc-it/

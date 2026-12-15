@@ -2,7 +2,8 @@
 #   SERVER=xvnc         TigerVNC Xvnc (multi-screen; SetDesktopSize allowed; detects window copies)
 #   SERVER=x11vnc       x11vnc (libvncserver) on Xvfb; the one that sends Zlib
 #   SERVER=x0vncserver  TigerVNC's scraping server on Xvfb
-# The desktop is fixed: an xterm with known text (it writes what is typed to /tmp/typed), xclock, xeyes.
+# The desktop is fixed: an xterm with known text (it writes what is typed to /tmp/typed), xclock, xeyes,
+# and a photo-like cloud image (for JPEG).
 FROM debian:bookworm-slim
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
       tigervnc-standalone-server tigervnc-scraping-server tigervnc-tools x11vnc xvfb \
