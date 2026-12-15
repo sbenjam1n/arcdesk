@@ -1,9 +1,14 @@
-# VNC test server for ArcDesk's RFB client (execution plan 3.1): TigerVNC Xvnc with a known desktop.
-# Multi-screen layouts are allowed (AcceptSetDesktopSize), so the client can request e.g. 3 monitors.
+# VNC test servers for ArcDesk's RFB client (execution plan 3.1). One image, three servers:
+#   SERVER=xvnc         TigerVNC Xvnc (multi-screen; SetDesktopSize allowed; detects window copies)
+#   SERVER=x11vnc       x11vnc (libvncserver) on Xvfb; the one that sends Zlib
+#   SERVER=x0vncserver  TigerVNC's scraping server on Xvfb
+# The desktop is fixed: an xterm with known text (it writes what is typed to /tmp/typed), xclock, xeyes.
 FROM debian:bookworm-slim
 RUN apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-      tigervnc-standalone-server tigervnc-tools xterm x11-apps x11-xserver-utils fonts-dejavu-core netpbm \
+      tigervnc-standalone-server tigervnc-scraping-server tigervnc-tools x11vnc xvfb \
+      xterm x11-apps x11-utils x11-xserver-utils xdotool xinput fonts-dejavu-core netpbm \
     && rm -rf /var/lib/apt/lists/*
+ENV DISPLAY=:1
 COPY start.sh /start.sh
 EXPOSE 5901
 CMD ["bash", "/start.sh"]

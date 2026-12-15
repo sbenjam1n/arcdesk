@@ -1,21 +1,33 @@
 #!/usr/bin/env bash
-# SECURITY selects the auth: "none" or "vncauth" (password from VNC_PASSWORD, default "arcdesk1").
+# SERVER: xvnc (default), x11vnc or x0vncserver.
+# SECURITY: "none" or "vncauth" (password from VNC_PASSWORD, default "arcdesk1").
 set -euo pipefail
+server="${SERVER:-xvnc}"
+geometry="${GEOMETRY:-1920x1080}"
 mkdir -p /root/.vnc
-args=(-geometry "${GEOMETRY:-1920x1080}" -depth 24 -rfbport 5901 -AcceptSetDesktopSize=1 -AlwaysShared=1 -localhost=0)
-if [[ "${SECURITY:-vncauth}" == "none" ]]; then
-  args+=(-SecurityTypes None)
-else
+auth_xvnc=(-SecurityTypes None); auth_x11vnc=(-nopw)
+if [[ "${SECURITY:-vncauth}" != "none" ]]; then
   echo "${VNC_PASSWORD:-arcdesk1}" | vncpasswd -f > /root/.vnc/passwd
   chmod 600 /root/.vnc/passwd
-  args+=(-SecurityTypes VncAuth -rfbauth /root/.vnc/passwd)
+  auth_xvnc=(-SecurityTypes VncAuth -PasswordFile /root/.vnc/passwd); auth_x11vnc=(-rfbauth /root/.vnc/passwd)
 fi
-Xvnc :1 "${args[@]}" &
-export DISPLAY=:1
-for i in $(seq 1 50); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.1; done
+
+case "$server" in
+  xvnc) Xvnc :1 -geometry "$geometry" -depth 24 -rfbport 5901 -AcceptSetDesktopSize=1 -AlwaysShared=1 -localhost=0 "${auth_xvnc[@]}" & ;;
+  x11vnc|x0vncserver) Xvfb :1 -screen 0 "${geometry}x24" -nolisten tcp & ;;
+  *) echo "unknown SERVER $server" >&2; exit 2 ;;
+esac
+for i in $(seq 1 100); do xdpyinfo >/dev/null 2>&1 && break; sleep 0.1; done
+
 xsetroot -solid '#203048'
 xterm -geometry 90x24+60+60 -fa Monospace -fs 13 -bg '#101820' -fg '#e0e8f0' \
-      -e bash -c 'echo "ArcDesk VNC test server"; echo; for i in $(seq 1 12); do echo "line $i: The quick brown fox jumps over the lazy dog 0123456789"; done; sleep infinity' &
+      -e bash -c 'echo "ArcDesk VNC test server ('"$server"')"; echo; for i in $(seq 1 12); do echo "line $i: The quick brown fox jumps over the lazy dog 0123456789"; done; exec cat > /tmp/typed' &
 xclock -geometry 260x260+1500+700 -update 1 &
 xeyes -geometry 200x150+1600+100 &
+
+case "$server" in
+  x11vnc) x11vnc -display :1 -rfbport 5901 -forever -shared -noipv6 -quiet "${auth_x11vnc[@]}" & ;;
+  # Debian's x0vncserver wrapper forces -localhost=1 and its own password file; call the binary.
+  x0vncserver) X0tigervnc -display :1 -rfbport 5901 -AlwaysShared=1 -localhost=0 "${auth_xvnc[@]}" & ;;
+esac
 wait

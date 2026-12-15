@@ -161,11 +161,67 @@ class RfbClient(
         transport.write(RfbWriter().u8(4).u8(if (down) 1 else 0).pad(2).s32(keysym.toInt()).toByteArray())
     }
 
+    /**
+     * Types [text] as key presses, one keysym per character (see [Keysym.forText]); returns how many
+     * characters were sent. With [shiftHint], characters that need Shift on a US keyboard are sent with
+     * Shift_L held, as a physical keyboard would (RFC 6143 §7.5.4 lets servers treat Shift as a hint;
+     * x0vncserver needs it). Turn it off for a server that mistypes symbols with Shift held.
+     */
+    fun typeText(text: String, shiftHint: Boolean = true): Int {
+        val syms = Keysym.forText(text)
+        val w = RfbWriter()
+        fun ev(k: Long, down: Int) { w.u8(4).u8(down).pad(2).s32(k.toInt()) }
+        for (k in syms) {
+            val shift = shiftHint && Keysym.shiftedOnUsLayout(k)
+            if (shift) ev(Keysym.SHIFT_L, 1)
+            ev(k, 1); ev(k, 0)
+            if (shift) ev(Keysym.SHIFT_L, 0)
+        }
+        if (syms.isNotEmpty()) transport.write(w.toByteArray())
+        return syms.size
+    }
+
+    /** Buttons held, as last sent by [pointer]. */
+    var buttons = 0
+        private set
+
     /** [buttons]: bit 0 left, 1 middle, 2 right, 3/4 wheel up/down, 5/6 wheel left/right. */
     fun pointer(x: Int, y: Int, buttons: Int) {
+        pendingPointer = null
+        sendPointer(x, y, buttons)
+    }
+
+    private fun sendPointer(x: Int, y: Int, buttons: Int) {
         val cx = x.coerceIn(0, maxOf(0, fb.width - 1))
         val cy = y.coerceIn(0, maxOf(0, fb.height - 1))
+        this.buttons = buttons and 0x07
         transport.write(RfbWriter().u8(5).u8(buttons and 0xFF).u16(cx).u16(cy).toByteArray())
+    }
+
+    private var pendingPointer: Pair<Int, Int>? = null
+
+    /**
+     * Tell the server where this client's pointer is; call it once after connecting, before the first
+     * update request. TigerVNC draws the pointer into the framebuffer itself (and gives the client an
+     * empty cursor shape) until the cursor moves to where this client last pointed, and it notices only
+     * real movement, sampled once per pass of its event loop. So this moves one pixel to the side now and
+     * to (x, y) after the next framebuffer update: at least one of the two moves the cursor, the server
+     * then sends the real cursor shape, and the framebuffer no longer contains it.
+     */
+    fun placePointer(x: Int, y: Int) {
+        pointer(if (x > 0) x - 1 else x + 1, y, buttons)
+        pendingPointer = x to y
+    }
+
+    /**
+     * Mouse wheel as RFB servers expect it: one press and release of button 4 (up), 5 (down), 6 (left)
+     * or 7 (right) per step, keeping held buttons held. [dy] > 0 scrolls up; [dx] > 0 scrolls right.
+     */
+    fun scroll(x: Int, y: Int, dy: Int, dx: Int = 0) {
+        val held = buttons
+        val steps = minOf(kotlin.math.abs(dy), 64) to minOf(kotlin.math.abs(dx), 64)
+        repeat(steps.first) { pointer(x, y, held or if (dy > 0) 8 else 16); pointer(x, y, held) }
+        repeat(steps.second) { pointer(x, y, held or if (dx > 0) 64 else 32); pointer(x, y, held) }
     }
 
     /** Legacy clipboard: Latin-1 only; characters outside it become '?'. */
@@ -250,6 +306,7 @@ class RfbClient(
             area += rect.area
         }
         updates++
+        pendingPointer?.let { (px, py) -> pendingPointer = null; sendPointer(px, py, buttons) }
         return ServerEvent.Update(n, resized, cursor, area)
     }
 
