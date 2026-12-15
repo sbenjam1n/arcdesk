@@ -1,0 +1,607 @@
+# ArcDesk for Android: Execution Plan
+
+Index Version: 1.1
+Created: 2026-12-15
+Companion index: `Plans/arcdesk-android-implementation-v1.3.md` **[v1.1]** (was v1.2), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
+Status: Not started. No tasks done.
+
+---
+
+EDIT PROTOCOL
+
+This is a living document. When updating this plan:
+
+- Never overwrite; edit, update, extract or append. Existing task numbers (0.1, 1.9, 18.13) are stable references: cite them elsewhere, never renumber them.
+- Increment the version in the header (Index Version:) and the filename (arcdesk-android-execution-plan-vX.X.md).
+- Log changes in the Version History with date, version, and summary of what changed.
+- Mark superseded task text with ~~strikethrough~~ plus **[Spec superseded as of vX.X — see below.]**, and tag every added or changed clause inline with **[vX]** so a task carries its own edit history.
+- Never delete a task: a completed one gets [x], and a dropped one is struck through with its reason.
+- Add new tasks to an existing phase (keep the phase's number, extend the decimals) or append a new phase after the last numbered section.
+- Treat the metrics register, curriculum ladder, risk register and collaborator queue the same way: append rows, mark retired rows inline, do not drop them.
+- Cross-reference the companion index by its own section numbers (R§n). When a finding there lands, propagate it to every task, metric, risk and queue item it touches, each with a **[vX]** tag, in one version bump.
+- Editing by script: match the exact on-disk string and assert the anchor exists before replacing. Beware unicode dashes (– —) in task text: a missed anchor silently no-ops.
+
+## Table of Contents
+
+- Overview
+- Conventions
+- Status Snapshot
+- Index Cross-Reference
+- 0. Phase 0: Groundwork and Decisions
+- 1. Phase 1: Shared Core
+- 2. Phase 2: Desktop ArcDesk Additions
+- 3. Phase 3: VNC Core
+- 4. Phase 4: SSH and Terminal Core
+- 5. Phase 5: Android App Shell in the Emulator
+- 6. Phase 6: Fallback Prototypes and First-Phone Readiness
+- 7. Phase 7: First Hardware Session
+- 8. Phase 8: Android Hardware Integration
+- 9. Phase 9: Local Sources and Workspaces
+- 10. Phase 10: Shizuku Virtual Displays
+- 11. Phase 11: Desktop ArcDesk as Host
+- 12. Phase 12: Head-Tracking Fallbacks, Productized
+- 13. Phase 13: Beyond
+- 14. Metrics Register
+- 15. Curriculum Ladder
+- 16. Risk Register
+- 17. Collaborator Queue
+- Version History
+
+---
+
+## Overview
+
+This plan turns the ArcDesk for Android index (R§1 to R§27) into ordered, checkable tasks. The ordering follows R§25:
+
+1. **Phone-free work first** (phases 0 to 6). Everything there is useful whatever the first hardware session shows:
+   - the shared Kotlin core, the VNC client and SSH,
+   - the app in the emulator,
+   - additions to desktop ArcDesk,
+   - prototypes of the head-tracking fallbacks.
+2. **The first hardware session** (phase 7) answers the two hardware questions. Can Android read the glasses' motion sensor (S1)? Does rendering on the glasses run smoothly at 120 Hz (S2)? If the sensor can't be read, the fallback ladder (R§26) takes over; it is not a stop.
+3. **Hardware integration and the remaining features** follow (phases 8 to 13).
+
+VNC is first-class throughout (R§8). Its core is built and tested on the JVM before any Android UI exists. Multi-monitor remote desktops are a phase-3 exit criterion, not a later polish item.
+
+## Conventions
+
+- **Task line:**
+  - `- [ ] **N.M Title.**` then the description.
+  - *Refs* cites index sections (R§n) and index IDs (S, VNC, SSH, R, D, G, P).
+  - *Depends* lists task numbers.
+  - *Done when* is the acceptance check.
+- **Tags:**
+  - `PF` = phone-free; `HW` = needs a phone with DisplayPort Alt Mode plus the glasses; `MAC` = needs the Mac with the glasses or macOS settings.
+  - *Owner*: `Agent` (coding agent) or `User` (purchases, settings, decisions, wearing the glasses).
+- **Locations:**
+  - Desktop Python code lives in the existing `arcdesk/` package.
+  - Android and shared Kotlin code live in `android/`, per decision D1, proposed.
+  - Shared test data lives in `testdata/`, task 0.5.
+- **Registers:**
+  - Metrics are **MT-n** (section 14).
+  - Ladder rungs are **C-n** (section 15).
+  - Plan-level risks are **XR-n**; index risks keep their **R-n** IDs (section 16).
+  - Queue items are **Q-n** (section 17).
+
+## Status Snapshot
+
+As of 2026-12-15:
+
+- Desktop ArcDesk v0.1.0 exists, is MIT licensed, and is pushed to the private GitHub repo.
+- The companion index is at v1.2.
+- No Android code exists.
+- No phone is available yet (Q-1).
+- Decisions D1 to D13 are proposed or open (Q-4).
+- **[v1.1]** Decisions D1 to D13 recorded on 2026-12-15 (task 0.1, R§22). All were accepted as proposed except D6, which was amended.
+
+## Index Cross-Reference
+
+| Index phase (R§20) | Plan phases |
+|---|---|
+| Phase 0: Feasibility spikes (S1 to S15) | 0, 2 (S4, S15), 5 (S10), 6 (S11 to S14), 7 (S1, S2, S5, S6, S8) |
+| Phase 1: Core | 1, 5, 8 |
+| Phase 2: VNC (first-class) | 3, 5.6, 8.6 |
+| Phase 3: SSH | 4, 5.7 |
+| Phase 4: Local sources | 9 |
+| Phase 5: Shizuku virtual displays | 10 |
+| Phase 6: Desktop ArcDesk as host | 11 |
+| Phase 7: Beyond | 13 |
+| Phase 8: Head-tracking fallbacks | 6, 12 |
+| Milestones M1 to M7 (R§25.5) | M1 = phase 1, M2 = phase 3, M3 = phase 4, M4 and M5 = phase 5, M6 and M7 = phase 6 |
+
+---
+
+## 0. Phase 0: Groundwork and Decisions
+
+Exit: decisions recorded, project skeleton builds, shared test data in place, emulator running.
+
+- [x] **0.1 Record the foundational decisions.** **[v1.1]** Done 2026-12-15. All 13 decisions were accepted as proposed except D6: GitHub releases now, F-Droid once the repo is public. D4 is settled by task 4.1 and D5 by task 0.2.
+  - Accept or amend D1 (repo layout `android/`), D2 (minSdk 29), D3 (GLES 3.0), D6 (distribution), D7 (own RFB client), D8 (gaze focus default), D10 (Kotlin Multiplatform core), D11 (pluggable trackers), D12 (one sample format) and D13 (L5 before L4).
+  - Update the index's decision table (R§22) in a version bump.
+  - *Refs:* R§22. *Depends:* Q-4. *Done when:* each decision shows Accepted or Amended in R§22. `PF` · User + Agent
+- [ ] **0.2 License review (S7).**
+  - Confirm licences from primary sources for: sshj, Apache MINA SSHD, the JSch fork, Termux `terminal-emulator`/`terminal-view`, the Shizuku API, usb-serial-for-android, MediaPipe `tasks-vision`, bleak and Jazzer.
+  - Record links in R§18.
+  - *Refs:* R§18, P4, R6. *Done when:* every ✓ in R§18 has a primary-source link and no GPL code is planned for the app. `PF` · Agent
+- [ ] **0.3 Gradle project skeleton in `android/`.**
+  - `core`: Kotlin Multiplatform with `commonMain`, `jvm` and `android` targets; `wasmJs` deferred to 13.6.
+  - `app`: Android application.
+  - `testinfra`: Docker files for the VNC and SSH servers.
+  - Use the current Kotlin and AGP versions.
+  - *Refs:* R§4, R§24.3, D1, D10. *Depends:* 0.1. *Done when:* `./gradlew check` passes on the Mac with placeholder tests. `PF` · Agent
+- [ ] **0.4 Continuous integration.**
+  - A GitHub Actions workflow runs the desktop `pytest`, the Kotlin JVM tests and the Android unit tests.
+  - Docker service jobs come in 3.1 and 4.2.
+  - Keep it cheap: the repo is private and minutes are metered.
+  - *Depends:* 0.3. *Done when:* a pull request shows all three suites green. `PF` · Agent
+- [ ] **0.5 Shared test data.**
+  - Move the captured RayNeo frames (IMU and INFO) from `tests/test_core.py` into `testdata/` files.
+  - Both the Python and the Kotlin tests read the same files.
+  - *Refs:* R§5. *Done when:* the desktop tests still pass (24) and a Kotlin test reads the same fixtures. `PF` · Agent
+- [ ] **0.6 Android Studio and emulator on the Mac.**
+  - Install Android Studio and create an x86_64 AVD (API 34 or 35).
+  - Add a secondary display (Extended controls → Displays).
+  - Confirm Intel Mac host support (R§25.7).
+  - *Refs:* R§24.2, R§25.7. *Depends:* Q-8. *Done when:* the AVD boots with a secondary display visible. `PF` `MAC` · User + Agent
+
+## 1. Phase 1: Shared Core
+
+Milestone M1. All code is in `core/commonMain`, tested on the JVM. Exit: rung C-0 passes and metric MT-5 is met.
+
+- [ ] **1.1 3D math.**
+  - Vec3, Quat and Mat4: a port of `arcdesk/math3d.py`, with tests mirroring the desktop ones (quaternion vs matrix, yaw/pitch/roll).
+  - *Refs:* R§5. *Depends:* 0.3. *Done when:* ported math tests pass. `PF` · Agent
+- [ ] **1.2 RayNeo protocol.**
+  - Parse IMU frames (type 0x65) and acks/events (type 0xC8, with the notify-code table).
+  - Build the commands: info, IMU on/off, 3D/2D, 60/120 Hz.
+  - Handle tick wraparound.
+  - *Refs:* R§5. *Depends:* 0.5, 1.1. *Done when:* the shared fixtures decode to the same values as the Python tests (accel, gyro, firmware "Feb 18 2025"). `PF` · Agent
+- [ ] **1.3 XREAL protocol (experimental).**
+  - Build commands (`AA` header, CRC-32, length, msgid) and parse IMU packets (signature, ns timestamp, i24 axes with multiplier/divisor).
+  - *Refs:* R§5. *Depends:* 1.1. *Done when:* the round-trip test mirrors the desktop one. `PF` · Agent
+- [ ] **1.4 Shared sample format (`.adim`).**
+  - Binary reader/writer and a JSON-lines variant.
+  - A written spec in `docs/adim-format.md`, used by both languages.
+  - *Refs:* R§27.3, D12. *Depends:* 1.1. *Done when:* a Kotlin-written file and a Python-written file (2.1) read back identically in both languages. `PF` · Agent
+- [ ] **1.5 Tracker interface.**
+  - `HeadTracker`, `TrackerSample` (Imu, Orientation, Position), capabilities and status, plus `ReplayTracker` for `.adim` files.
+  - *Refs:* R§27.1, D11. *Depends:* 1.4. *Done when:* a replay emits samples with the original timing. `PF` · Agent
+- [ ] **1.6 Fusion port.**
+  - Port the Mahony filter, rest-time gyro-bias learning, prediction (`predict_ms`) and the jitter dead zone from `arcdesk/fusion.py`.
+  - *Refs:* R§5. *Depends:* 1.1, 1.5. *Done when:* ported tests pass (yaw integration, gravity-correction sign, initial alignment, bias learning, prediction). `PF` · Agent
+- [ ] **1.7 Pose port.**
+  - Anchored, follow and locked modes; recentering; the `imu_axes` remap and the two-pose axis calibration maths (`axes_from_poses`).
+  - *Refs:* R§5. *Depends:* 1.6. *Done when:* ported pose, follow and axis tests pass. `PF` · Agent
+- [ ] **1.8 Golden tests against the Python implementation.**
+  - Run the same recordings through the Python and Kotlin filters and compare orientation per sample.
+  - Use simulator-generated recordings first, then the real ones from 2.6.
+  - *Refs:* R§25.3. *Depends:* 1.6, 1.7, 2.1. *Done when:* MT-5 is met on every recording. `PF` · Agent
+- [ ] **1.9 Config model.**
+  - Settings, screens, presets and workspaces using desktop key names, plus the new source strings (`vnc:`, `ssh:`, `web:`, `video:`, `mirror`, `app:`, `test`).
+  - *Refs:* R§17. *Depends:* 0.3. *Done when:* a desktop `config.json` parses, and Android-only fields round-trip. `PF` · Agent
+- [ ] **1.10 Screen geometry.**
+  - Curved-mesh generation, placement maths, and the angular-size → ideal-remote-resolution helper (about 48 px per degree).
+  - *Refs:* R§6, R§8.5. *Depends:* 1.1. *Done when:* the mesh test matches desktop curvature, and the resolution helper has table-driven tests. `PF` · Agent
+- [ ] **1.11 Multi-source fusion scaffolding.**
+  - Blend a secondary absolute yaw reference in with low gain and confidence gating.
+  - Add a clock-offset estimator for each source.
+  - *Refs:* R§27.2. *Depends:* 1.6. *Done when:* a synthetic drift test shows the corrected yaw drift within MT-15, and a delayed-source test shows no added rotation latency. `PF` · Agent
+
+## 2. Phase 2: Desktop ArcDesk Additions
+
+All work here is in the existing Python package and is phone-free. Exit: real recordings exist and the IMU bridge streams.
+
+- [ ] **2.1 `arcdesk record`.**
+  - Record the glasses' IMU to `.adim`, with `--seconds`.
+  - *Refs:* R§27.5. *Depends:* 1.4 (spec). *Done when:* a recording replays in both the Python and Kotlin readers; unit test added. `PF` `MAC` · Agent
+- [ ] **2.2 `--tracker replay:<file>`.**
+  - Replay recordings through the desktop renderer.
+  - *Refs:* R§27.4. *Depends:* 2.1. *Done when:* a replayed session renders identically across two runs (snapshot test). `PF` · Agent
+- [ ] **2.3 `arcdesk imu-bridge`.**
+  - Stream live `.adim` frames over TCP (default port 7701), with a ping-based clock-offset exchange.
+  - *Refs:* R§27.4. *Depends:* 2.1. *Done when:* a local socket test passes and MT-13 is met on loopback. `PF` `MAC` · Agent
+- [ ] **2.4 Spike S4: macOS per-display VNC ports.**
+  - With Screen Sharing enabled (Q-5), check whether ArcDesk's virtual displays are served on 5901 and up, in what order, and whether more than one display can be controlled.
+  - Write the findings into R§9 and R§10, and propagate them (3.14, 11.3).
+  - *Refs:* R§8.4 Mode B, R§10. *Depends:* Q-5. *Done when:* the findings are recorded and macOS settings are restored afterwards. `MAC` · Agent + User
+- [ ] **2.5 Real-motion recording library.**
+  - While wearing the glasses, record: still periods, slow and fast turns, nods, tilts, and a 10-minute desk session.
+  - This also confirms desktop head-motion directions, which were never verified while worn.
+  - Store the files compactly in `testdata/recordings/`.
+  - *Depends:* 2.1, Q-2. *Done when:* the recordings are committed (size-checked) and their direction checks are noted in the desktop README's verification table. `MAC` · User + Agent
+- [ ] **2.6 Golden recordings for 1.8.**
+  - Select and label the subset of 2.5 used by the golden tests.
+  - *Depends:* 2.5. *Done when:* 1.8 runs on real recordings. `PF` · Agent
+
+## 3. Phase 3: VNC Core
+
+Milestone M2. The RFB client lives in `core` (JVM-testable). Exit: rungs C-1 and C-2 pass, MT-9 is met, and the Docker matrix is green.
+
+- [ ] **3.1 VNC server test matrix.**
+  - Docker containers for:
+    - TigerVNC Xvnc (with multi-screen and SetDesktopSize allowed),
+    - x11vnc (including `-clip`),
+    - x0vncserver,
+    - wayvnc on headless Sway.
+  - Add a CI job.
+  - *Refs:* VNC-31, R§9. *Depends:* 0.3, 0.4. *Done when:* every container starts with a known desktop image and a password. `PF` · Agent
+- [ ] **3.2 Transport and handshake.**
+  - RFB 3.3, 3.7 and 3.8; security types None (1) and VNC Authentication (2); ServerInit; pixel-format negotiation (32-bit).
+  - *Refs:* VNC-01, VNC-02. *Depends:* 3.1. *Done when:* the client connects to every server in the matrix. `PF` · Agent
+- [ ] **3.3 Framebuffer model.**
+  - A CPU staging buffer, a dirty-rectangle accumulator and cursor state.
+  - The surfaces list maps onto `SourceSurface` (R§4).
+  - *Refs:* R§4, R§8.6. *Depends:* 3.2. *Done when:* unit tests cover partial updates, CopyRect overlaps and resizes. `PF` · Agent
+- [ ] **3.4 Lossless encodings.**
+  - Raw (0), CopyRect (1), Hextile (5), Zlib (6), TRLE (15) and ZRLE (16), with bounds checks on every rectangle.
+  - *Refs:* VNC-10, R12. *Depends:* 3.3. *Done when:* the decoded output matches a reference capture, per encoding, against the matrix. `PF` · Agent
+- [ ] **3.5 Tight encoding with JPEG.**
+  - Hide the JPEG decoder behind an interface: ImageIO on the JVM, `BitmapFactory` on Android.
+  - *Refs:* VNC-11. *Depends:* 3.4. *Done when:* Tight sessions decode correctly from Xvnc. `PF` · Agent
+- [ ] **3.6 Pseudo-encodings.**
+  - Cursor and XCursor; DesktopSize and ExtendedDesktopSize; LastRect; ContinuousUpdates and Fence; compression and quality levels; QEMU extended keys.
+  - Verify each encoding number against rfbproto.
+  - *Refs:* VNC-20 to VNC-25. *Depends:* 3.4. *Done when:* each is negotiated and exercised against a server that supports it. `PF` · Agent
+- [ ] **3.7 Multi-screen modes A and C.**
+  - Split the ExtendedDesktopSize screen list into surface crops.
+  - SetDesktopSize layout requests: for example, the `triple` preset asks for three 1920×1080 screens.
+  - Default placement comes from the remote layout.
+  - *Refs:* R§8.4. *Depends:* 3.6. *Done when:* rung C-2 passes against Xvnc. `PF` · Agent
+- [ ] **3.8 Input encoding.**
+  - Pointer events with button masks, and scrolling as buttons 4 to 7.
+  - A keysym mapping table from Android key codes, testable on the JVM.
+  - Clipboard via legacy cut text and the extended clipboard (VNC-26, verify its number).
+  - *Refs:* R§8.8. *Depends:* 3.2. *Done when:* xdotool-observed events in Xvnc match what was sent. `PF` · Agent
+- [ ] **3.9 Further security types.**
+  - Apple Remote Desktop (30) and VeNCrypt (19), including certificate pinning.
+  - *Refs:* VNC-03, VNC-04. *Depends:* 3.2, Q-5 (for testing against macOS). *Done when:* logs in to macOS Screen Sharing with a user account, and to a VeNCrypt-enabled Xvnc. `PF` `MAC` · Agent
+- [ ] **3.10 Adaptive quality and metrics.**
+  - Measure update rate, bandwidth and round-trip time (via Fence).
+  - Switch between ZRLE and Tight+JPEG, and set the quality level, from those measurements.
+  - *Refs:* R§8.6. *Depends:* 3.5, 3.6. *Done when:* a bandwidth-shaped test (`tc` in Docker) shows the controller adapting. `PF` · Agent
+- [ ] **3.11 Decoder fuzzing.**
+  - A JVM fuzzing harness (Jazzer, licence per 0.2) for every decoder and the message parser.
+  - *Refs:* VNC-30, R12. *Depends:* 3.4 to 3.6. *Done when:* MT-9 is met and every crash found is fixed with a regression test. `PF` · Agent
+- [ ] **3.12 Recorded session fixtures.**
+  - Capture raw RFB streams from the matrix and replay them in unit tests without servers.
+  - *Refs:* VNC-32. *Depends:* 3.4. *Done when:* the CI unit tests run with no Docker. `PF` · Agent
+- [ ] **3.13 Headless demo tool.**
+  - A JVM command-line tool that connects to a server and writes one PNG per remote screen.
+  - *Depends:* 3.7. *Done when:* rungs C-1 and C-2 are demonstrated. `PF` · Agent
+- [ ] **3.14 Mode B: one connection per macOS display.**
+  - Group several per-port connections into one host, with display ordering from 2.4.
+  - *Refs:* R§8.4. *Depends:* 2.4, 3.9. *Done when:* two macOS displays are served as two surfaces with the right placement. `MAC` · Agent
+
+## 4. Phase 4: SSH and Terminal Core
+
+Milestone M3. Exit: an interactive session works against Docker `sshd`; recorded `vim` and `tmux` sessions render correctly; VNC works through an SSH tunnel.
+
+- [ ] **4.1 SSH library spike (D4).**
+  - Compare sshj and Apache MINA SSHD on Ed25519 keys, local forwarding, keepalive, Android compatibility and API ergonomics.
+  - Record the decision in R§22.
+  - *Refs:* SSH-01, D4. *Depends:* 0.2, 0.3. *Done when:* D4 is decided, with notes. `PF` · Agent
+- [ ] **4.2 SSH test container.**
+  - `sshd` with password and key authentication, and a VNC server bound to localhost behind it.
+  - *Depends:* 3.1. *Done when:* a CI job brings it up. `PF` · Agent
+- [ ] **4.3 SSH transport service.**
+  - One connection per host, multiplexing shell sessions and local forwards.
+  - Reconnect with backoff.
+  - *Refs:* R§12. *Depends:* 4.1, 4.2. *Done when:* two shells and a forward share one connection in tests. `PF` · Agent
+- [ ] **4.4 Host-key verification.**
+  - Trust on first use, showing the fingerprint; a changed key is a hard block with an explanation.
+  - *Refs:* SSH-07. *Depends:* 4.3. *Done when:* tests cover first use, a match and a mismatch. `PF` · Agent
+- [ ] **4.5 Key management abstraction.**
+  - Generate (Ed25519/ECDSA) and import keys, behind a storage interface.
+  - The Android Keystore implementation comes in 5.10.
+  - *Refs:* SSH-06. *Depends:* 4.3. *Done when:* key-based login works through the abstraction. `PF` · Agent
+- [ ] **4.6 Terminal emulator (D5).**
+  - Integrate Termux `terminal-emulator` if 0.2 confirms Apache-2.0; otherwise write our own VT parser.
+  - Conformance tests: a subset of vttest, and recorded `vim`/`tmux`/`htop` streams.
+  - *Refs:* SSH-02, D5. *Depends:* 0.2. *Done when:* the recorded sessions produce the expected cell grids. `PF` · Agent
+- [ ] **4.7 Terminal text layout.**
+  - Turn the cell grid into glyph quads, with font sizing from angular size (R§8.5 maths).
+  - Shared logic only; the GL renderer comes in 5.7.
+  - *Refs:* SSH-03. *Depends:* 4.6, 1.10. *Done when:* layout tests pass for several sizes. `PF` · Agent
+- [ ] **4.8 VNC over SSH.**
+  - The VNC client connects through an automatic local forward.
+  - *Refs:* SSH-08, R§12. *Depends:* 3.2, 4.3. *Done when:* an integration test reaches the localhost-only VNC server in 4.2. `PF` · Agent
+
+## 5. Phase 5: Android App Shell in the Emulator
+
+Milestones M4 and M5. Exit: rungs C-3, C-4 and C-5 pass in the emulator.
+
+- [ ] **5.1 App structure and spike S10.**
+  - Activity, foreground service, and `Presentation` on the emulator's secondary display (display discovery and mode listing).
+  - *Refs:* R§6, R§24.2, S10. *Depends:* 0.3, 0.6. *Done when:* a solid colour shows on the secondary display from a `Presentation`. `PF` · Agent
+- [ ] **5.2 GLES 3 renderer.**
+  - Port the screen shader (adaptive supersampling, sharpening, curvature), meshes from 1.10, the stereo path and the HUD.
+  - *Refs:* R§6. *Depends:* 5.1, 1.10. *Done when:* the test pattern renders sharply on the secondary display. `PF` · Agent
+- [ ] **5.3 Source framework.**
+  - The `ScreenSource` interface, dirty-rectangle upload through a PBO ring, and the external-OES path.
+  - *Refs:* R§4, R§6. *Depends:* 5.2. *Done when:* a synthetic source updating random rectangles holds the emulator's frame rate. `PF` · Agent
+- [ ] **5.4 Test pattern and replay steering.**
+  - *Refs:* R§7. *Depends:* 5.3, 1.5, 1.7. *Done when:* rung C-3 passes. `PF` · Agent
+- [ ] **5.5 Bridge tracker.**
+  - Connect to `arcdesk imu-bridge` via `adb reverse tcp:7701 tcp:7701`.
+  - *Refs:* R§27.4. *Depends:* 2.3, 5.4. *Done when:* rung C-4 passes and MT-13 is met end to end. `PF` `MAC` · Agent
+- [ ] **5.6 VNC source on Android.**
+  - Core client plus GL upload, local cursor, surfaces as floating screens, and status.
+  - *Refs:* R§8. *Depends:* 3.7, 5.3. *Done when:* a three-screen Xvnc desktop floats in the emulator (part of C-5). `PF` · Agent
+- [ ] **5.7 SSH terminal source.**
+  - Glyph-atlas GL text, see-through-aware themes, several sessions as several screens.
+  - *Refs:* R§11. *Depends:* 4.6, 4.7, 5.3. *Done when:* `tmux` in the emulator renders and scrolls smoothly (part of C-5). `PF` · Agent
+- [ ] **5.8 Input and focus.**
+  - Gaze focus with hysteresis and an indicator, the phone trackpad, hardware-keyboard routing, pointer capture and edge hand-off.
+  - *Refs:* R§15, D8. *Depends:* 5.6, 5.7. *Done when:* typing reaches the screen you're looking at in the emulator (replay or bridge steering). `PF` · Agent
+- [ ] **5.9 Phone UI.**
+  - Room map, sliders, presets, hosts list and connection status.
+  - *Refs:* R§16. *Depends:* 5.4. *Done when:* every screen field in R§17 can be edited live. `PF` · Agent
+- [ ] **5.10 Keystore-backed secrets.**
+  - Encrypt SSH keys, passphrases and VNC passwords with Android Keystore keys; optional biometric unlock.
+  - *Refs:* R§12, SSH-06. *Depends:* 4.5. *Done when:* secrets survive restart, are absent from exports and backups, and nothing secret appears in the logs. `PF` · Agent
+- [ ] **5.11 Discovery and Wake-on-LAN.**
+  - `_rfb._tcp` discovery through `NsdManager`, and per-host WoL.
+  - *Refs:* R§8.9. *Depends:* 5.9. *Done when:* the Mac's Screen Sharing appears in the hosts list from the emulator (network permitting). `PF` · Agent
+- [ ] **5.12 Glasses USB driver (L0 and L1) against fakes.**
+  - `UsbManager` permission, the device filter, interface claim (force), interrupt reads, and the L1 alternatives.
+  - Unit-test with fake descriptors and recorded frames. Hardware validation comes in 7.1.
+  - *Refs:* R§5, R§26.2. *Depends:* 1.2, 1.3. *Done when:* fake-device tests cover every failure mode F1 to F6. `PF` · Agent
+
+## 6. Phase 6: Fallback Prototypes and First-Phone Readiness
+
+Milestones M6 and M7. Exit: the probe tool is ready; the L5 and L6 prototypes drive desktop ArcDesk; the L4 study is written.
+
+- [ ] **6.1 Glasses USB Probe tool (S11).**
+  - A debug screen or small app that:
+    - lists devices, interfaces and endpoints,
+    - tries levels L0 then L1, then L2 if Shizuku or root is present,
+    - measures the sample rate,
+    - classifies failures F1 to F6,
+    - exports a report as JSON and text.
+  - *Refs:* R§26.1, R§26.3. *Depends:* 5.12. *Done when:* fake-device runs produce correct reports, and one tap shares the report. `PF` · Agent
+- [ ] **6.2 L5 firmware prototype (S12).**
+  - On the XIAO nRF52840 Sense: read the IMU at about 200 Hz with device timestamps, and send batched `.adim` frames as BLE GATT notifications.
+  - *Refs:* R§26.2 L5. *Depends:* 1.4, Q-3. *Done when:* the board streams continuously for 30 minutes without gaps. `PF` · Agent + User
+- [ ] **6.3 Desktop `--tracker ble:<name>`.**
+  - Consume the L5 stream with bleak.
+  - Use the two-pose `calibrate` wizard to align the board with the glasses.
+  - *Refs:* R§27.5. *Depends:* 6.2. *Done when:* MT-14 is met and the screens stay anchored with the add-on alone. `MAC` · Agent
+- [ ] **6.4 L6 webcam head-pose prototype (S13).**
+  - MediaPipe Face Landmarker on the Mac webcam produces orientation and position samples, used as a yaw-correction source in desktop ArcDesk.
+  - *Refs:* R§26.2 L6, R§27.2. *Depends:* 1.11 (design), 2.2. *Done when:* MT-15 is met with the glasses on, and tracking quality with glasses on is noted (R15). `MAC` · Agent
+- [ ] **6.5 L4 dongle design study (S14).**
+  - A paper study covering:
+    - passthrough board options that keep DisplayPort Alt Mode,
+    - MCU choice (ESP32-S3 USB OTG vs RP2040 with PIO-USB),
+    - BLE vs CDC to the phone,
+    - parts cost,
+    - go/no-go criteria.
+  - *Refs:* R§26.2 L4, R13, D13. *Done when:* the study is in `Plans/` and linked from R§26. `PF` · Agent
+
+## 7. Phase 7: First Hardware Session
+
+Needs the phone and the glasses (Q-1). Exit: rung C-6 passes; the ladder level is chosen; all findings are propagated across this plan and the index in one version bump.
+
+- [ ] **7.1 Spike S1: motion sensor on Android.**
+  - Run the probe (6.1) with the glasses in DisplayPort Alt Mode.
+  - Classify the failure as F1 to F6, or record success.
+  - Choose the ladder level.
+  - *Refs:* R§26, R1. *Depends:* 6.1, Q-1. *Done when:* the report is stored in `Plans/hardware/`, R§26 is updated, and phases 8 and 12 are re-scoped. `HW` · User + Agent
+- [ ] **7.2 Spike S2, part 1: display modes.**
+  - List the glasses' modes on the phone, check whether 120 Hz and 3840×1080 are available, and apply `preferredDisplayModeId`.
+  - *Refs:* R§6. *Depends:* 5.1, Q-1. *Done when:* the modes are recorded and the chosen mode applies. `HW` · Agent
+- [ ] **7.3 Spike S2, part 2: frame pacing on the real path.**
+  - Compare Choreographer, `eglPresentationTimeANDROID` and `SurfaceControl` approaches; measure MT-2 and MT-3.
+  - *Refs:* R§6, R2, P7. *Depends:* 7.2. *Done when:* a pacing approach is chosen with measurements. `HW` · Agent
+- [ ] **7.4 Permission and plug-in flow.**
+  - Device-filter auto-launch, the permission prompt, replug and sleep/wake (F6).
+  - *Refs:* R§5. *Depends:* 7.1. *Done when:* plugging in launches ArcDesk with the sensor running, with no more than one prompt. `HW` · Agent
+- [ ] **7.5 Spike S6: battery and heat baseline.**
+  - *Refs:* R3. *Depends:* 7.3. *Done when:* MT-11 and MT-12 baselines are recorded. `HW` · User + Agent
+- [ ] **7.6 Spike S8: pass-through charging adapter.**
+  - Check video, the sensor and charging at the same time.
+  - *Refs:* R§3, R3. *Depends:* Q-6. *Done when:* the result is recorded per adapter. `HW` · User
+- [ ] **7.7 Spike S5: Shizuku basics on the phone.**
+  - Create a virtual display, launch an app on it and inject input.
+  - *Refs:* R§14, R5. *Depends:* Q-1. *Done when:* the result is recorded with the Android version and phone model. `HW` · Agent
+- [ ] **7.8 Real Wi-Fi VNC latency.**
+  - *Refs:* R§8.6, R8. *Depends:* 5.6. *Done when:* MT-6 and MT-7 are measured against the Mac and a Linux host. `HW` · Agent
+
+## 8. Phase 8: Android Hardware Integration
+
+Exit: rungs C-7 and C-8 pass; MT-1, MT-2, MT-3, MT-6, MT-7, MT-8, MT-11 and MT-12 are met or explained.
+
+- [ ] **8.1 Production glasses driver** at the ladder level from 7.1, with buttons, 2D/3D, 60/120 Hz, and recentering on wake.
+  - *Refs:* R§5, R§26. *Depends:* 7.1. *Done when:* MT-1 is met on the phone. `HW` · Agent
+- [ ] **8.2 Pacing, 120 Hz and stereo** as chosen in 7.3, including side-by-side 3D.
+  - *Refs:* R§6. *Depends:* 7.3. *Done when:* MT-2 and MT-3 are met in 2D, and stereo parallax matches desktop. `HW` · Agent
+- [ ] **8.3 Calibration on the phone.**
+  - Per-device gyro bias persistence, and the two-pose axis wizard in the phone UI.
+  - *Refs:* R§5. *Depends:* 8.1. *Done when:* a restart is drift-free within MT-4. `HW` · Agent
+- [ ] **8.4 Screen-off operation.**
+  - The phone screen off or dimmed while the glasses keep rendering.
+  - *Refs:* R§16. *Depends:* 8.2. *Done when:* a 30-minute session runs with the phone screen off. `HW` · Agent
+- [ ] **8.5 Battery and heat modes.**
+  - A 60 Hz cap, and lower VNC quality in battery saver.
+  - *Refs:* R§19, R3. *Depends:* 7.5. *Done when:* MT-11 and MT-12 targets are met or the gap is documented. `HW` · Agent
+- [ ] **8.6 End-to-end work session.**
+  - The Mac over VNC (three screens) plus SSH, with gaze focus and a Bluetooth keyboard, for 30 minutes.
+  - *Refs:* G2, G3, G6. *Depends:* 8.1, 8.2, 5.6 to 5.8. *Done when:* rung C-8 passes. `HW` · User + Agent
+
+## 9. Phase 9: Local Sources and Workspaces
+
+- [ ] **9.1 Phone mirror.**
+  - MediaProjection, with the `mediaProjection` foreground-service type and per-session consent.
+  - *Refs:* R§13, R11. *Depends:* 5.3. *Done when:* the phone screen floats with zero-copy capture. `PF` (emulator) then `HW` · Agent
+- [ ] **9.2 Web screens.**
+  - An app-owned virtual display containing a `Presentation` with a WebView.
+  - *Refs:* R§13. *Depends:* 5.3, 5.8. *Done when:* a web page can be browsed with the trackpad and keyboard. `PF` · Agent
+- [ ] **9.3 Video screens.**
+  - Media3 ExoPlayer rendering to a SurfaceTexture.
+  - *Refs:* R§13. *Depends:* 5.3. *Done when:* 1080p60 video plays without dropping the glasses' frame rate. `PF` then `HW` · Agent
+- [ ] **9.4 Workspaces.**
+  - Named sets of sources plus their layout; one tap connects all of them.
+  - *Refs:* R§16. *Depends:* 5.9, 9.1 to 9.3. *Done when:* "Desk" (VNC triple + SSH + a web screen) restores in one tap. `PF` · Agent
+- [ ] **9.5 PDF screen** using `PdfRenderer`.
+  - *Refs:* R§13. *Depends:* 9.2. *Done when:* a PDF reads well at the default size. `PF` · Agent
+
+## 10. Phase 10: Shizuku Virtual Displays
+
+Exit: rung C-9 passes.
+
+- [ ] **10.1 Guided Shizuku setup** (Wireless Debugging pairing, and restart guidance after reboots).
+  - *Refs:* R§14. *Depends:* 7.7. *Done when:* a first-time user completes setup from inside the app. `HW` · Agent
+- [ ] **10.2 App-display source.**
+  - Create a display, launch the app on it, inject input and handle the soft keyboard (IME).
+  - *Refs:* R§14, R§15. *Depends:* 10.1, 5.8. *Done when:* two different apps run as two floating screens. `HW` · Agent
+- [ ] **10.3 Per-version shims and regression tests.**
+  - Run against emulator API levels 29 to 36, following scrcpy's fixes.
+  - *Refs:* R§14, R5. *Depends:* 10.2. *Done when:* the CI emulator matrix passes. `PF` · Agent
+- [ ] **10.4 Play-safe build flavour** without Shizuku.
+  - *Refs:* R§14, R10, D6. *Depends:* 10.2. *Done when:* the flavour builds with no hidden-API references. `PF` · Agent
+
+## 11. Phase 11: Desktop ArcDesk as Host
+
+Exit: rung C-10 passes.
+
+- [ ] **11.1 `arcdesk host` command.**
+  - Create virtual displays without glasses attached, and restore on exit.
+  - *Refs:* R§10. *Depends:* desktop ArcDesk display code. *Done when:* `arcdesk host --preset triple` creates and restores three displays on macOS and on X11 (Docker). `PF` `MAC` · Agent
+- [ ] **11.2 `GET /api/host` endpoint.**
+  - Publishes displays, VNC ports and layout (with yaw/pitch suggestions), under the existing security model.
+  - *Refs:* R§10. *Depends:* 11.1. *Done when:* the endpoint is covered by control-server security tests. `PF` · Agent
+- [ ] **11.3 macOS serving.**
+  - Use the per-display ports if 2.4 is positive; otherwise run a spike for a native RFB server fed by ScreenCaptureKit.
+  - *Refs:* R§10. *Depends:* 2.4, 11.1. *Done when:* the phone sees each host display separately. `MAC` · Agent
+- [ ] **11.4 Linux X11 serving.**
+  - Orchestrate one `x11vnc -clip` per monitor, or a multi-screen server.
+  - *Refs:* R§10. *Depends:* 11.1, 3.1. *Done when:* the Docker test shows N monitors as N surfaces. `PF` · Agent
+- [ ] **11.5 Mode D on Android.**
+  - Fetch the layout over the SSH tunnel and auto-create screens.
+  - *Refs:* R§8.4 Mode D. *Depends:* 11.2, 4.8, 5.6. *Done when:* rung C-10 passes. `PF` then `HW` · Agent
+
+## 12. Phase 12: Head-Tracking Fallbacks, Productized
+
+Scope is set by 7.1. If L0 works, 12.2 and 12.3 remain valuable as other-glasses support and drift correction (R§26.5).
+
+- [ ] **12.1 Harden L1 and L2** (only if 7.1 needs them).
+  - *Refs:* R§26.2. *Depends:* 7.1. *Done when:* the chosen level is reliable across 20 replug and sleep cycles. `HW` · Agent
+- [ ] **12.2 L5 add-on product.**
+  - Firmware v1, an Android BLE tracker, a mount design and a setup guide.
+  - *Refs:* R§26.2 L5, R14. *Depends:* 6.2, 6.3. *Done when:* MT-14 is met on the phone and a 30-minute session holds anchoring. `HW` · Agent + User
+- [ ] **12.3 L6 camera tracker on Android.**
+  - MediaPipe `tasks-vision` providing yaw correction, follow mode and lean-in depth.
+  - *Refs:* R§26.2 L6, R15. *Depends:* 6.4, 1.11. *Done when:* MT-15 is met on the phone. `HW` · Agent
+- [ ] **12.4 L4 dongle prototype** (conditional on D13: only if L0 to L3 fail and L5 isn't good enough).
+  - *Refs:* R§26.4, R13. *Depends:* 6.5, 7.1. *Done when:* the study's go criteria are met and a prototype passes video and 500 Hz IMU. `HW` · Agent + User
+- [ ] **12.5 L7 pan-with-phone mode.**
+  - *Refs:* R§26.2 L7. *Depends:* 5.8. *Done when:* the workspace is navigable without head tracking. `PF` · Agent
+
+## 13. Phase 13: Beyond
+
+- [ ] **13.1 H.264 path:** Open H.264 encoding (VNC-12) or an `arcdesk host` stream, decoded zero-copy with MediaCodec.
+  - *Refs:* R§7, R§8.3. *Depends:* 11.x, 3.x. `PF` then `HW` · Agent
+- [ ] **13.2 RDP via FreeRDP.**
+  - *Refs:* R§7, R§18. *Depends:* 0.2. `PF` · Agent
+- [ ] **13.3 Virtual environments:** 360° backdrops, scenes, glTF rooms, plus a brightness control.
+  - *Refs:* R§6. `PF` · Agent
+- [ ] **13.4 Mosh (licence-clean) and a Termux local shell.**
+  - *Refs:* SSH-12, SSH-13. `PF` · Agent
+- [ ] **13.5 Distribution:** GitHub releases, F-Droid and an optional Play flavour. **[v1.1]** F-Droid only once the repo is public (D6 amended); GitHub release APKs can start earlier.
+  - *Refs:* D6, R10. *Depends:* 10.4. `PF` · Agent + User
+- [ ] **13.6 Kotlin/Wasm browser harness:** WebHID and WebGL2 in desktop Chrome (optional).
+  - *Refs:* R§24.3. *Depends:* 1.x. `PF` `MAC` · Agent
+
+## 14. Metrics Register
+
+| ID | Metric | Target | How measured | Refs | Status |
+|---|---|---|---|---|---|
+| MT-1 | IMU sample rate on the phone | 500 Hz (RayNeo, L0); ≥150 Hz for L5 | probe (6.1), app status | R§19 | not measured |
+| MT-2 | Glasses render rate | ≥112 fps median at 120 Hz mode (60 Hz fallback: ≥58) | in-app frame timing on the real path | R§19, R2 | not measured |
+| MT-3 | Render time per frame (GPU) | ≤4 ms on a recent flagship | GPU timer queries | R§19 | not measured |
+| MT-4 | Drift at rest after warm start | ≤0.5° per minute of yaw with saved bias | 10-minute still recording | R§5 | not measured |
+| MT-5 | Kotlin vs Python filter agreement | ≤0.01° per sample on every golden recording | golden tests (1.8) | R§25.3 | not measured |
+| MT-6 | VNC update rate, 1080p text work over Wi-Fi | 30–60 updates/s | client metrics (3.10) | R§19 | not measured |
+| MT-7 | VNC input-to-update latency on the LAN | ≤80 ms median | Fence round-trip + timestamped echo test | R§19, R8 | not measured |
+| MT-8 | Three 1080p remote screens | glasses render rate stays within MT-2 | 8.6 session | R§19 | not measured |
+| MT-9 | Decoder robustness | 0 crashes after 10⁷ fuzz iterations per decoder | Jazzer (3.11) | VNC-30, R12 | not measured |
+| MT-10 | Terminal scrolling | full glasses frame rate while scrolling | frame timing during `yes` / `htop` | R§19 | not measured |
+| MT-11 | Battery life with glasses and one VNC host | ≥2 h | 7.5, 8.5 | R§19, R3 | not measured |
+| MT-12 | Thermal | ≥60 Hz sustained for 60 min | 7.5, 8.5 | R§19, R3 | not measured |
+| MT-13 | IMU bridge latency (Mac → emulator) | ≤10 ms p95 | timestamped echo through the bridge | R§27.4 | not measured |
+| MT-14 | L5 add-on latency and rate | ≤20 ms p95, ≥150 Hz | device vs host timestamps | R§26.2, R14 | not measured |
+| MT-15 | Yaw drift with camera correction | ≤1° per 10 min | 10-minute session with L6 on | R§26.5, R15 | not measured |
+| MT-16 | Text legibility | 12 pt remote text readable at default screen size and distance | structured reading test with the glasses | R§8.5, R9 | not measured |
+| MT-17 | Desktop regression | desktop unit tests pass (24 at plan start) | CI (0.4) | — | 24 passing |
+
+## 15. Curriculum Ladder
+
+Capability demos in rising difficulty. Each rung must pass before work that depends on it is called done.
+
+| Rung | Demonstration | Pass criteria | Tasks | Phone? |
+|---|---|---|---|---|
+| C-0 | Recorded head motion replays through the Kotlin core | MT-5 met | 1.1–1.8, 2.1 | no |
+| C-1 | The JVM client draws a remote Xvnc desktop to PNG | pixel match with a server-side screenshot | 3.2–3.4, 3.13 | no |
+| C-2 | A three-screen Xvnc layout splits into three surfaces | three PNGs at the requested sizes; layout from SetDesktopSize | 3.7, 3.13 | no |
+| C-3 | A test pattern floats on the emulator's secondary display, steered by replay | turns in the recording move the view correctly | 5.1–5.4 | no |
+| C-4 | The real glasses on the Mac steer the emulator live | MT-13 met; directions correct | 2.3, 5.5 | no (Mac + glasses) |
+| C-5 | The emulator shows a live three-screen VNC desktop plus an SSH terminal, with gaze focus | typing reaches the screen in view; cursor local | 5.6–5.8 | no |
+| C-6 | First phone: the probe reports sensor status; a test pattern shows on the real glasses | report saved; ladder level chosen | 6.1, 7.1, 7.2 | yes |
+| C-7 | Head-tracked screens on the phone at target frame rate | MT-1, MT-2, MT-3 met | 8.1–8.3 | yes |
+| C-8 | 30-minute work session: Mac over VNC (three screens) + SSH | MT-6, MT-7, MT-8 met; no reconnect failures | 8.6 | yes |
+| C-9 | Two Android apps run as floating screens via Shizuku | input and keyboard work on both | 10.1–10.2 | yes |
+| C-10 | `arcdesk host --preset triple` auto-lays out on the phone | screens appear in the host's arrangement with no manual setup | 11.1–11.5 | yes |
+
+## 16. Risk Register
+
+Index risks keep their IDs (R§21); this register adds owners, triggers and the tasks that retire them. Plan-level risks are XR-n.
+
+| ID | Risk (short) | Trigger to watch | Mitigating tasks | Owner | Status |
+|---|---|---|---|---|---|
+| R1 | Android can't read the glasses' IMU | 7.1 probe shows F1–F6 | 6.1, 7.1, 12.1–12.5 (ladder, R§26) | Agent | Open |
+| R2 | Frame pacing tied to the phone panel | MT-2 missed in 7.3 | 7.3, 8.2 | Agent | Open |
+| R3 | Battery and heat | MT-11 or MT-12 missed | 7.5, 7.6, 8.5 | Agent | Open |
+| R4 | Few phones with DisplayPort Alt Mode | phone choice (Q-1) | Q-1 criteria (R§25.6); compatibility list | User | Open |
+| R5 | Shizuku API drift | 10.3 matrix failures | 10.3 | Agent | Open |
+| R6 | GPL contamination | 0.2 finds a GPL dependency | 0.2, D7 | Agent | Mitigated by design |
+| R7 | VNC server diversity | 3.1 or 3.9 failures | 3.1, 3.9, 3.14 | Agent | Open |
+| R8 | Wi-Fi latency and jitter | MT-6 or MT-7 missed | 3.10, 7.8 | Agent | Open |
+| R9 | Text legibility | MT-16 missed | 1.10, 5.2, 3.7 | Agent | Open |
+| R10 | Play Store policy | Play submission | 10.4, 13.5 | User | Open |
+| R11 | MediaProjection rules | 9.1 friction | 9.1 | Agent | Open |
+| R12 | Security of server data and credentials | fuzz crashes; secrets in logs | 3.11, 4.4, 5.10 | Agent | Open |
+| R13 | Dongle signal integrity | 6.5 study verdict | 6.5, 12.4 | Agent + User | Open |
+| R14 | Add-on latency and alignment | MT-14 missed | 6.2, 6.3, 12.2 | Agent | Open |
+| R15 | Camera tracking quality with glasses on | MT-15 missed | 6.4, 12.3 | Agent | Open |
+| XR-1 | Phone acquisition delayed | Q-1 open after phases 0–6 | phase order puts all phone-free work first | User | Open |
+| XR-2 | The emulator hides real GPU or pacing problems | C-6/C-7 regressions vs emulator | P7: measure only on the real path (7.3) | Agent | Open |
+| XR-3 | Scope creep from phases 9–13 before C-8 | work started past phase 8 before C-8 passes | gate: C-8 before phases 9–13 except 9.2 and 9.3 in the emulator | Agent + User | Open |
+| XR-4 | Shared core drifts from desktop behaviour | MT-5 or MT-17 regressions | golden tests (1.8) in CI (0.4) | Agent | Open |
+| XR-5 | CI cost on a private repo | Actions minutes warnings | 0.4 keeps Docker jobs on demand | User | Open |
+
+## 17. Collaborator Queue
+
+| ID | Item | For | Blocks | Status |
+|---|---|---|---|---|
+| Q-1 | Get an Android phone with USB-C DisplayPort Alt Mode (criteria in R§25.6) | User | phase 7 onward | Open |
+| Q-2 | Wear the glasses for recording sessions (2.5), which also confirms desktop head-motion directions | User | 2.5, 2.6, 1.8 (real data) | Open |
+| Q-3 | Buy a Seeed XIAO nRF52840 Sense, a small LiPo battery and mounting material | User | 6.2 | Open |
+| Q-4 | Accept or amend decisions D1–D13 (R§22) | User | 0.1, then most tasks | Done **[v1.1]** 2026-12-15 |
+| Q-5 | Allow turning on macOS Screen Sharing temporarily for tests (restored afterwards) | User | 2.4, 3.9, 3.14 | Open |
+| Q-6 | Get a pass-through charging adapter that supports DisplayPort Alt Mode and USB data | User | 7.6 | Open |
+| Q-7 | Optional: find an XREAL owner to run `arcdesk probe` and `arcdesk calibrate` | community | XREAL verification | Open |
+| Q-8 | Allow installing Android Studio and the emulator on the Mac (large download) | User | 0.6, phase 5 | Open |
+| Q-9 | Decide whether to commit and push the `Plans/` documents to the GitHub repo | User | sharing the plan | Open |
+
+---
+
+## Version History
+
+| Date | Version | Summary |
+|---|---|---|
+| 2026-12-15 | 1.1 | Decisions D1–D13 recorded after a guided review (index v1.3): task 0.1 done, Q-4 done. D6 amendment propagated to 13.5. Companion index reference updated to v1.3. |
+| 2026-12-15 | 1.0 | Created from the companion index v1.2. Phases 0–13 with 101 tasks, ordered phone-free first (R§25); VNC core as phase 3 with multi-screen as an exit criterion; first hardware session as phase 7 with the fallback ladder (R§26) behind it. Metrics MT-1–MT-17, curriculum ladder C-0–C-10, risk register (R1–R15 plus XR-1–XR-5), collaborator queue Q-1–Q-9. |
+
+---
+
+Edit Protocol at the top of the document. Rules: never overwrite, always append, stable task numbers, increment version in header and filename, log changes in a dedicated section, strike-through-with-reason and inline **[vX]** tags rather than deleting, don't renumber existing tasks, propagate companion-index findings across every affected item in one bump.

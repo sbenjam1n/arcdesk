@@ -1,0 +1,1069 @@
+# ArcDesk for Android: Implementation Index
+
+Index Version: 1.3
+Created: 2026-12-14
+Updated: 2026-12-14
+Status: Planning. Nothing is built yet.
+Scope: an Android app that turns display glasses connected to a phone into a workspace of floating, head-anchored screens. Remote desktops over VNC are a first-class screen source.
+
+---
+
+EDIT PROTOCOL
+
+This is a living document. When updating this index:
+
+- Never overwrite; edit, update, extract or append. Existing section numbers are stable references.
+- Increment the version in the header (Index Version:) and the filename (arcdesk-android-implementation-vX.X.md).
+- Append new sections after the last numbered section. Do not renumber existing sections.
+- Log changes in the Version History with date, version, and summary of what changed. Version History is not one of the numbered sections and can be moved and trimmed if needed.
+- Mark deprecated content with [DEPRECATED as of vX.X] inline rather than deleting it.
+- Phase list updates: add new items to existing phases or append new phases. Do not remove existing items; mark completed items with [x].
+
+Conventions used in this index:
+
+- **[VERIFY]** marks a claim that has not yet been confirmed on hardware or against primary documentation.
+- IDs are stable references: G (goals), P (principles), VNC (VNC requirements), SSH (SSH requirements), R (risks), D (decisions), S (spikes).
+
+## Table of Contents
+
+1. Summary and Goals
+2. Design Principles
+3. Hardware and Platform Requirements
+4. Architecture Overview
+5. Glasses Driver and Head Tracking
+6. Rendering on the Glasses
+7. Screen Sources
+8. VNC Client (First-Class)
+9. VNC Hosts and Server Setups
+10. Desktop ArcDesk as a VNC Host
+11. Built-in SSH Terminal
+12. SSH Transport and Security for Remote Sources
+13. Local Sources: Mirroring, Web and Video
+14. Virtual Displays via Shizuku
+15. Input and Focus
+16. Phone UI and Control
+17. Configuration and Shared Schema
+18. Third-Party Libraries and Licensing
+19. Performance Budgets
+20. Phased Plan
+21. Risks and Issues
+22. Open Questions and Decisions
+23. Verification Notes and Sources
+24. Development Environment and Tooling
+25. Development Without a Phone
+26. Motion Sensor Access: Fallback Ladder
+27. Head-Tracking Sources and Shared Sample Format
+- Version History
+
+---
+
+## 1. Summary and Goals
+
+ArcDesk for Android is a separate Kotlin app, not a port. The desktop app's Python, macOS and Linux display code does not run on Android. What carries over is the design:
+
+- the RayNeo and XREAL USB protocols,
+- the head-tracking filter (Mahony fusion, gyro-bias learning, prediction),
+- the anchored, follow and locked modes,
+- the screen layouts and per-screen placement model,
+- the lessons learned about frame pacing and presentation.
+
+The phone drives the glasses as an external display over USB-C. ArcDesk draws floating screens on the glasses and keeps them fixed in space as you turn your head. The phone's own screen becomes the control panel, trackpad and keyboard.
+
+The headline use is **phone + glasses as a thin client for any computer**. A VNC connection to a Mac, Linux box, Windows PC, Raspberry Pi or virtual machine turns each remote monitor into its own floating screen. A built-in SSH terminal sits alongside, and SSH also secures the VNC connection.
+
+### Goals
+
+- **G1** Floating, head-anchored screens on RayNeo Air-series glasses from an Android phone, without root.
+- **G2** VNC as a first-class source: multi-monitor remote desktops, each remote monitor a separate floating screen, sharp text, local cursor, full input.
+- **G3** A built-in SSH terminal, with multiple sessions as separate screens, that also provides secure transport for VNC.
+- **G4** Local sources: the phone's own screen, web pages, video.
+- **G5** Optional real virtual displays for any Android app via Shizuku, for users who set it up.
+- **G6** Head steadiness never depends on the network: remote content may lag, but screens never swim.
+- **G7** Shared concepts and config vocabulary with desktop ArcDesk.
+
+### Non-goals (v1)
+
+- Positional (6DoF) tracking. The glasses sense rotation only.
+- Running the desktop ArcDesk code on Android.
+- Play Store distribution of Shizuku features (see R10).
+- Windows-hosted ArcDesk (desktop ArcDesk itself supports macOS and Linux only).
+
+## 2. Design Principles
+
+- **P1 Local reprojection.**
+  - Head motion is handled entirely on the phone, at the glasses' refresh rate, using the latest sensor data.
+  - Remote frames update a texture whenever they arrive. Network latency, jitter and remote frame rate affect only how fresh the content is, never how steady the screens are.
+  - This is the key advantage over streaming a pre-rendered view.
+- **P2 Every screen is a Source; VNC is the reference Source.** The source abstraction (section 4) is designed around what VNC needs:
+  - dirty-rectangle updates,
+  - one connection exposing several screens,
+  - resolution negotiation,
+  - input and clipboard,
+  - a connection lifecycle (connecting, live, reconnecting, failed).
+
+  Simpler sources (video, test pattern) use a subset.
+- **P3 No root for core features.** Shizuku and root unlock extras only.
+- **P4 MIT-compatible dependencies only.** ArcDesk is MIT licensed, so GPL libraries are reference material, never linked (section 18).
+- **P5 Same vocabulary as desktop ArcDesk.** Modes, presets and the screen fields (yaw, pitch, roll, distance, width, curvature, opacity) carry the same names and meanings.
+- **P6 Secure by default.**
+  - Remote connections go over an SSH tunnel or TLS by default.
+  - Host keys and certificates are verified.
+  - Secrets are encrypted with Android Keystore.
+- **P7 Profile the real path.** A desktop lesson: measurements taken in a convenient configuration (preview window, mirrored display) misled us. Measure on the phone driving the glasses.
+- **P8 Honest status.** Hardware and protocol claims stay tagged [VERIFY] until tested.
+- **P9 Head tracking is not optional; it is pluggable.** [v1.2] If the phone can't read the glasses' motion sensor, ArcDesk makes it read the sensor (section 26). Every tracking source implements one interface and shares one sample format, so sources can be swapped or fused (section 27).
+
+## 3. Hardware and Platform Requirements
+
+**Phone**
+
+- **Video out:**
+  - Needs USB-C DisplayPort Alt Mode, so the glasses appear as an external display.
+  - Many Samsung Galaxy flagships have it, and recent Pixels gained it in later Android releases. [VERIFY current model and version list.]
+  - Phones without video out cannot be supported.
+- **Network:** the single USB-C port is taken by the glasses, so remote sources use Wi-Fi.
+- **Power:** the phone powers the glasses. A pass-through charging adapter must also carry DisplayPort Alt Mode and the USB data the head tracking needs. [VERIFY with RayNeo glasses.]
+- **Android version:** minimum SDK is open decision D2. The proposal is API 29 (Android 10), which covers app-owned virtual displays, HardwareBuffer and the Shizuku display path. [VERIFY Shizuku/scrcpy floor.]
+
+**Glasses**
+
+- RayNeo / TCL Air series, USB `1bbb:af50`: primary target, protocol verified on desktop.
+- XREAL / Nreal Air family, USB `3318:*`: experimental, same status as desktop.
+- Other glasses: locked mode only.
+
+**Input devices**
+
+- A Bluetooth keyboard is strongly recommended for VNC and SSH work.
+- A Bluetooth mouse is optional.
+- The phone screen serves as trackpad and soft keyboard.
+
+## 4. Architecture Overview
+
+```mermaid
+flowchart LR
+    subgraph Phone["Phone (ArcDesk for Android)"]
+        USB["glasses/<br/>USB HID driver"] --> TRK["tracking/<br/>fusion + prediction"] --> POSE["pose/<br/>modes, recenter"]
+        SRC["sources/<br/>vnc · ssh · mirror · web · video · shizuku · test"]
+        NET["net/<br/>SSH transport, discovery, WoL"]
+        IN["input/<br/>gaze focus, trackpad, keyboard"]
+        REN["render/<br/>GLES 3 on Presentation display"]
+        UI["ui/<br/>phone control panel"]
+        POSE --> REN
+        SRC --> REN
+        NET --> SRC
+        IN --> SRC
+        UI --> POSE
+        UI --> SRC
+    end
+    GL["Glasses: IMU + display"] <--> USB
+    REN --> GL
+    HOSTS["Computers: VNC / SSH servers,<br/>optional `arcdesk host`"] <--> NET
+```
+
+### Modules
+
+| Module | Responsibility |
+|---|---|
+| `glasses` | USB permission, device filter, RayNeo/XREAL protocol, buttons, 2D/3D and refresh commands |
+| `tracking` | Kotlin port of `arcdesk/fusion.py` |
+| `pose` | Kotlin port of `arcdesk/pose.py` |
+| `render` | EGL/GLES 3 renderer on the glasses' display: curved screen meshes, adaptive supersampling, stereo |
+| `sources` | the `ScreenSource` interface and its implementations |
+| `net` | SSH transport (shared by terminal and tunnels), mDNS discovery, Wake-on-LAN |
+| `input` | routes keyboard, pointer and clipboard to the focused source |
+| `ui` | phone UI: room map, sliders, hosts, workspaces, trackpad, keyboard |
+| `config` | JSON config, presets, workspaces, Keystore-backed secrets |
+
+### Threads
+
+- USB reader, about 500 Hz.
+- Render thread, paced to the glasses' display.
+- Per-source network I/O (coroutines) and decode workers.
+- UI thread.
+
+### Source interface (sketch)
+
+```kotlin
+interface ScreenSource {
+    val id: String
+    val state: StateFlow<SourceState>            // Connecting, Live, Reconnecting, Failed(reason)
+    val surfaces: StateFlow<List<SourceSurface>>  // one per logical screen; a VNC desktop may expose several
+    fun attach(gl: GlContext)                     // create textures on the render thread
+    fun updateTextures(): Boolean                 // upload pending dirty regions; true if anything changed
+    fun requestSize(surfaceId: Int, w: Int, h: Int) // VNC SetDesktopSize etc.; no-op where unsupported
+    val input: InputSink?                         // pointer, keys, clipboard; null if view-only
+    fun close()
+}
+
+data class SourceSurface(
+    val id: Int, val name: String,
+    val texture: TextureRef, val crop: Rect,      // several surfaces may share one texture (multi-screen VNC)
+    val cursor: CursorState?,                     // drawn locally by the renderer
+    val suggestedPlacement: Placement?            // e.g. from the remote monitor layout
+)
+```
+
+Repository location is decision D1. The proposal is an `android/` folder in the arcdesk repo, so protocol notes, test fixtures (captured IMU frames) and presets stay shared.
+
+## 5. Glasses Driver and Head Tracking
+
+### USB access
+
+- **Permission:** a `UsbManager` permission prompt once per device. A device filter (`res/xml/device_filter.xml` for VID `0x1BBB` and `0x3318`) lets Android offer ArcDesk when the glasses are plugged in.
+- **Claiming the interface:** `claimInterface(intf, force = true)` detaches the kernel HID driver from the vendor interface.
+  - Read reports from the interrupt IN endpoint with `UsbRequest` or `bulkTransfer`.
+  - Send commands on the interrupt OUT endpoint, or as `SET_REPORT` control transfers if there is no OUT endpoint. [VERIFY which one the RayNeo uses.]
+- **Risk R1:** the head-tracking interface must stay reachable while the glasses are in DisplayPort Alt Mode. This is expected, because the USB 2.0 lines are separate, but it is the first spike (S1).
+  - [v1.2] If direct access fails, ArcDesk doesn't give up on head tracking. See the fallback ladder in section 26.
+
+### Protocols
+
+Port these from `arcdesk/devices/rayneo.py` and `arcdesk/devices/xreal.py`:
+
+- **RayNeo:**
+  - Frames start `66 <cmd> <value>` from host to glasses, and `99 <type>` back.
+  - The IMU frame is type `0x65`; acks and events are type `0xC8`.
+  - Commands cover IMU on/off, 3D/2D and 60/120 Hz.
+- **XREAL:** frames are `AA <crc32> <len> <msgid>`; msgid `0x19` starts the IMU stream.
+- **Tests:** the real captured RayNeo frames in `tests/test_core.py` become Kotlin unit-test fixtures.
+
+### Fusion and pose
+
+- Port the Mahony filter, gyro-bias learning at rest, prediction (`predict_ms`, default 16) and the jitter dead zone.
+- Persist the learned bias per device in app storage, as `calibration.json` does on desktop.
+- Port the modes and recentering, and the axis calibration wizard (`imu_axes`).
+
+### Buttons and events
+
+- The same event names and default mapping as desktop: the main button recenters, and a wheel double-press cycles mode.
+- On wake or reconnect, recenter automatically.
+
+### Expansion ideas
+
+- **Phone as air mouse:** the phone's own gyro, not the glasses', drives a pointer when the phone is held like a remote.
+- **Phone-orientation recenter:** placing the phone flat on the desk could define "straight ahead".
+
+## 6. Rendering on the Glasses
+
+### Output
+
+- Draw on the glasses' display with the `Presentation` API: `DisplayManager.getDisplays(DISPLAY_CATEGORY_PRESENTATION)`. It needs no special permission.
+- The alternative is launching an activity on the external display with `ActivityOptions.setLaunchDisplayId`.
+
+### Display mode
+
+- Choose the glasses' mode with `WindowManager.LayoutParams.preferredDisplayModeId`: 1920×1080 at 120 Hz, or 3840×1080 side-by-side for stereo after RayNeo command `0x06`.
+- [VERIFY that Android exposes the 120 Hz mode.]
+
+### Renderer
+
+- GLES 3.0, ported from desktop:
+  - curved screen meshes,
+  - footprint-adaptive supersampling (4 to 16 samples),
+  - light sharpening,
+  - stereo views offset by `ipd_mm`.
+
+### Frame pacing (risk R2)
+
+- `Choreographer` has historically followed the *default* display's vsync. That is the same trap as macOS, where buffer swaps followed the main display and held 120 Hz glasses to an uneven 60.
+- Options to evaluate in spike S2: `eglPresentationTimeANDROID`, `SurfaceControl` transactions, per-display frame callbacks on newer APIs, and swap-interval behaviour on the Presentation surface.
+- Measure the real path (P7).
+
+### Texture paths
+
+- **Zero-copy (`SurfaceTexture` or `HardwareBuffer` bound as `GL_TEXTURE_EXTERNAL_OES`):** MediaCodec video, `MediaProjection` mirror, app-owned virtual displays (web screens), Shizuku virtual displays.
+- **Dirty-rect upload (`glTexSubImage2D`, via PBOs for asynchronous upload):** VNC and the terminal.
+
+### Later
+
+- Virtual environments from the desktop roadmap: 360° backdrops, built-in scenes, glTF rooms.
+- See-through-aware themes: black is transparent on the glasses.
+
+## 7. Screen Sources
+
+| Source | What it shows | Needs | Interactive | Phase |
+|---|---|---|---|---|
+| Test pattern | calibration and sharpness pattern | nothing | no | 1 |
+| **VNC** | remote computer, one or more monitors | network, VNC server | yes | **2** |
+| SSH terminal | shell sessions | network, SSH server | yes | 3 |
+| Phone mirror | the phone's own screen | MediaProjection consent each session | via phone touch | 4 |
+| Web | a web page in an offscreen WebView | nothing | yes | 4 |
+| Video | local files or URLs via Media3 | nothing | playback controls | 4 |
+| App display | any Android app on its own virtual display | Shizuku (or root) | yes | 5 |
+| ArcDesk host | desktop ArcDesk's virtual displays, with layout | `arcdesk host` on the computer | yes (via VNC) | 6 |
+| RDP | Windows / GNOME / xrdp desktops | FreeRDP | yes | 7 |
+| H.264 stream | high-motion content from desktop ArcDesk | host encoder | yes | 7 |
+
+## 8. VNC Client (First-Class)
+
+### 8.1 Why VNC is first-class
+
+- **Servers are everywhere:**
+  - macOS has one built in (Screen Sharing).
+  - Linux has TigerVNC, x11vnc, wayvnc and KDE krfb.
+  - Windows has TightVNC, UltraVNC and others.
+  - Raspberry Pi OS and hypervisor consoles (QEMU/libvirt, Proxmox) speak it too.
+- **It turns the phone + glasses into a portable multi-monitor workstation** for any computer on the network, with no software to install on many hosts.
+- **The protocol fits P1:**
+  - VNC sends changed rectangles.
+  - The phone keeps a texture per remote framebuffer and reprojects it every frame.
+  - Text work on Wi-Fi stays steady even at modest update rates.
+
+### 8.2 Implementation choice
+
+- Write ArcDesk's own **Kotlin RFB client** (decision D7, proposed), following RFC 6143 and the community RFB protocol specification (rfbproto).
+- The established Android and Java VNC code is GPL: LibVNCClient, AVNC, bVNC and the TigerVNC viewer. Linking it would force the app to be GPL (P4). Use it only as reference, carefully, without copying code.
+- RFB is a compact protocol. The work is mostly in decoders, robustness and testing.
+
+### 8.3 Protocol coverage
+
+Encoding numbers follow the rfbproto community spec. [VERIFY each number during implementation.]
+
+| ID | Area | Scope |
+|---|---|---|
+| VNC-01 | Versions | RFB 3.3, 3.7, 3.8 handshakes |
+| VNC-02 | Security: None (1), VNC Authentication (2) | Phase 2 |
+| VNC-03 | Security: Apple Remote Desktop (30) | Diffie-Hellman + AES; needed to log in to macOS with a user account. Phase 2 |
+| VNC-04 | Security: VeNCrypt (19) | TLS variants (X509/TLS + None/Plain), certificate pinning. Phase 2 |
+| VNC-05 | Security: Tight (16) | later |
+| VNC-06 | Security: RA2 (RealVNC) | out of scope (R7) |
+| VNC-10 | Encodings: Raw (0), CopyRect (1), Hextile (5), Zlib (6), TRLE (15), ZRLE (16) | lossless, best for text. Phase 2 |
+| VNC-11 | Encoding: Tight (7) with JPEG | photo and video regions; decode JPEG via `BitmapFactory` or hardware. Phase 2 |
+| VNC-12 | Encoding: Open H.264 (50) | MediaCodec decode straight to a texture. Phase 7 [VERIFY server support] |
+| VNC-20 | Pseudo: Cursor (-239), XCursor (-240) | local cursor, drawn at zero latency |
+| VNC-21 | Pseudo: DesktopSize (-223), ExtendedDesktopSize (-308) | resolution and **multi-screen layout** |
+| VNC-22 | Pseudo: LastRect (-224) | |
+| VNC-23 | Pseudo: ContinuousUpdates (-313), Fence (-312) | lower latency, round-trip measurement |
+| VNC-24 | Pseudo: CompressLevel (-256…-247), QualityLevel (-32…-23) | adaptive quality |
+| VNC-25 | Pseudo: QEMU Extended Key Event (-258) | scancode-accurate keyboards (VM consoles) |
+| VNC-26 | Extended Clipboard pseudo-encoding | UTF-8 clipboard; legacy Cut Text is Latin-1. [VERIFY the number] |
+
+### 8.4 Multi-monitor mapping (the key feature)
+
+Each remote monitor should become its own floating screen, placed to match the remote arrangement by default.
+
+- **Mode A: one connection, many screens.**
+  - The server's ExtendedDesktopSize screen list (up to 255 screens inside one framebuffer) is split into crops of one shared texture, one floating screen per crop.
+  - TigerVNC 1.3.0 and later supports this.
+- **Mode B: one connection per display.**
+  - macOS Screen Sharing serves each display on its own port: 5900 for the primary, then 5901, 5902 and so on.
+  - Each port becomes a floating screen.
+  - [VERIFY community reports that only one display can be *controlled* at a time.]
+- **Mode C: client-requested layout.**
+  - ArcDesk asks the server for a layout with SetDesktopSize. For example, the `triple` preset requests three 1920×1080 screens.
+  - This works where the server accepts it, as TigerVNC Xvnc does: `AcceptSetDesktopSize` is on by default.
+  - Gives "virtual monitors on demand" on a headless Linux box.
+- **Mode D: layout published by `arcdesk host`** (section 10).
+- **Placement:** the remote layout seeds yaw and pitch. A monitor on the left of the remote desk appears to your left. The user can then rearrange freely, and per-host placements are remembered.
+
+### 8.5 Resolution negotiation for sharp text
+
+- The glasses resolve about 48 px per degree: 1920 px over roughly 40° horizontally.
+- A floating screen W metres wide at distance d spans `2·atan(W/2d)` degrees. Its ideal remote width is about 48 px per degree of that span; going higher wastes bandwidth, and much lower blurs text.
+- Where the server supports SetDesktopSize, request that size when the screen is resized or moved. Otherwise rely on adaptive supersampling, and suggest a remote resolution in the UI.
+
+### 8.6 Update pipeline
+
+1. A socket reader coroutine parses messages.
+2. Decoder workers produce dirty rectangles into a staging buffer.
+3. The render thread uploads them with `glTexSubImage2D`, through PBO ring buffers.
+4. Use ContinuousUpdates where supported; otherwise send incremental FramebufferUpdateRequests, keeping one outstanding.
+5. Fence measures round-trip time. Adaptive quality switches between ZRLE (text), Tight with JPEG (motion) and the JPEG quality level, based on measured bandwidth and how much of the screen is changing.
+6. Status shows update rate, bandwidth and round-trip time per connection.
+
+### 8.7 Cursor
+
+- With the Cursor pseudo-encoding, the remote cursor shape is drawn locally in 3D. Pointer motion then feels instant, even when remote frames lag.
+- If the server can't send cursor shapes, fall back to its rendered cursor, plus a local hint dot.
+
+### 8.8 Input
+
+- **Pointer:** PointerEvent with a button mask. Scrolling uses buttons 4–7. Coordinates map from the focused surface's crop to framebuffer coordinates (section 15 covers routing).
+- **Keys:** Android `KeyEvent` maps to X keysyms; use QEMU extended key events where offered. Modifiers, dead keys and an IME bridge handle non-Latin input.
+- **Clipboard:** two-way sync with the phone clipboard, using the extended clipboard where supported. Off by default per host, for privacy.
+
+### 8.9 Connection management
+
+- Saved hosts, each with address, port or display set, auth method, transport (direct, SSH tunnel or TLS), quality profile and view-only flag.
+- Discovery of `_rfb._tcp` services with `NsdManager` (mDNS); macOS advertises Screen Sharing this way.
+- Wake-on-LAN magic packet before connecting (per-host MAC address).
+- Auto-reconnect with backoff. While reconnecting, keep the last frame dimmed with an overlay, so the workspace doesn't collapse.
+- Several hosts at once: for example, a work Mac (three screens) plus a Linux server (Xvnc) plus SSH sessions.
+
+### 8.10 Security
+
+- **Plain VNC authentication is weak:** a DES challenge with an 8-character password, and no encryption.
+  - Default to an **SSH tunnel** (section 12) or VeNCrypt/TLS.
+  - Warn on plain connections outside private networks or a VPN.
+- **Server data is untrusted.** Bounds-check every rectangle, decompression size and palette, and fuzz the decoders (VNC-30).
+- Works naturally over Tailscale or WireGuard.
+
+### 8.11 Testing
+
+- **VNC-30** Fuzz every decoder with malformed rectangles and streams.
+- **VNC-31** Docker test matrix, reusing the `tests/linux` approach: TigerVNC Xvnc (including multi-screen SetDesktopSize), x11vnc, x0vncserver and wayvnc on headless Sway.
+- **VNC-32** Recorded RFB sessions as replayable fixtures for unit tests.
+- **VNC-33** Manual matrix: macOS Screen Sharing (VNC password and ARD user login, per-display ports), Windows TightVNC/UltraVNC, Raspberry Pi.
+
+## 9. VNC Hosts and Server Setups
+
+| Host | Server | Notes |
+|---|---|---|
+| macOS | built-in Screen Sharing (System Settings → General → Sharing) | User-account login uses ARD auth (VNC-03). A plain VNC password is an option ("VNC viewers may control screen with password"). Per-display ports 5900+ (Mode B). Single-display-control reports [VERIFY]. |
+| Linux X11, existing session | TigerVNC `x0vncserver`, `x11vnc` | `x11vnc -clip WxH+X+Y` can export just one region, such as one xrandr virtual monitor. [VERIFY x0vncserver's region option.] |
+| Linux, headless virtual desktops | TigerVNC `Xvnc` / `vncserver` | Best match for Modes A and C: server-side multi-screen layouts on request. Stock mode lists top out at 1920×1200 per a user-list report [VERIFY], so custom modes may be needed. |
+| Linux Wayland, wlroots (Sway, Hyprland) | `wayvnc` | per-output capture [VERIFY multi-output] |
+| Linux Wayland, GNOME / KDE | GNOME Remote Desktop, KDE `krfb` | GNOME now favours RDP [VERIFY its VNC status]; RDP comes in phase 7 |
+| Windows | TightVNC, UltraVNC, TigerVNC server | RealVNC Server may require RA2 (unsupported, R7) |
+| Raspberry Pi OS | `wayvnc` (Wayland) or RealVNC | [VERIFY defaults] |
+| Virtual machines | QEMU/libvirt, Proxmox consoles | QEMU extended key events (VNC-25) |
+
+The app ships setup guides for each host, with copy-paste commands and the recommended SSH-tunnel configuration (server bound to localhost).
+
+## 10. Desktop ArcDesk as a VNC Host
+
+Idea: run `arcdesk host` on the computer. It reuses desktop ArcDesk's virtual-display code to create virtual monitors **without glasses attached to the computer**, and exposes them to the phone.
+
+### macOS
+
+- ArcDesk's `CGVirtualDisplay`s are ordinary displays, so Screen Sharing should serve them on per-display ports (5901, …). That needs no server code at all. [VERIFY that virtual displays are included, and how ports are ordered.]
+- Fallback: a built-in RFB server in the native helper, fed by the existing ScreenCaptureKit zero-copy capture. This is more work, but gives full control, per-display streams and the option of H.264.
+
+### Linux X11
+
+- Reuse the `xrandr --setmonitor` virtual monitors.
+- Then either spawn one `x11vnc -clip` per monitor, or run one server that publishes an ExtendedDesktopSize screen list.
+
+### Host API
+
+- A new endpoint, `GET /api/host`, publishes virtual displays, their VNC ports and the layout (yaw and pitch suggestions included).
+- The phone reaches it through the SSH tunnel and creates matching floating screens automatically (Mode D).
+
+### Lifecycle
+
+- `arcdesk host --preset triple` creates displays, starts or points at VNC servers, and restores everything on exit (the same restore guarantees as desktop ArcDesk).
+
+### Symmetry
+
+- Desktop ArcDesk could consume VNC sources too, putting remote machines on the desktop glasses.
+
+## 11. Built-in SSH Terminal
+
+| ID | Requirement |
+|---|---|
+| SSH-01 | SSH library: sshj or Apache MINA SSHD, both Apache-2.0 (decision D4) |
+| SSH-02 | Terminal emulator: Termux `terminal-emulator` (Apache-2.0 per secondary sources, derived from Android Terminal Emulator [VERIFY its LICENSE.md]); or our own VT parser; xterm.js (MIT) in an offscreen WebView as a fallback (decision D5) |
+| SSH-03 | GPU text rendering: a glyph atlas with monospaced fonts, sized to the screen's angular size (section 8.5 maths) for crisp text |
+| SSH-04 | See-through-aware themes: black is transparent on the glasses. Offer a dark-grey background or an opacity setting |
+| SSH-05 | Several sessions, each its own floating screen; tabs within a screen; tmux-friendly |
+| SSH-06 | Keys: generate Ed25519/ECDSA in the app, or import. Private keys are encrypted with an Android Keystore key; optional biometric unlock |
+| SSH-07 | Host keys: trust on first use with the fingerprint shown; a changed key is a hard block with an explanation |
+| SSH-08 | Port forwarding (local), used for VNC-over-SSH (section 12) and for the `arcdesk host` API |
+| SSH-09 | Clipboard with the phone, scrollback with search, URL detection |
+| SSH-10 | Snippets and per-host startup commands, for example `tmux new -A -s main` |
+| SSH-11 | Agent forwarding: opt-in per host, off by default |
+| SSH-12 | Later: mosh. Its reference client is GPLv3 [VERIFY], so a clean-room implementation or separate-process approach is needed (P4). |
+| SSH-13 | Later: a local shell via Termux's `RUN_COMMAND` intent, for users who have Termux |
+
+## 12. SSH Transport and Security for Remote Sources
+
+- **One SSH connection per host** carries:
+  - terminal sessions,
+  - a local forward to the host's VNC server (for example localhost:5900),
+  - a local forward to the `arcdesk host` API.
+- **"VNC over SSH" is the default** for saved hosts with SSH details. The VNC server can then listen on localhost only.
+- **Secrets:** passwords, key passphrases and VNC passwords are encrypted with Android Keystore keys. They are never logged or included in config exports.
+- **Networks:** LAN, Tailscale or WireGuard. No cloud relay in v1.
+- **Threat notes:**
+  - Treat all server data as untrusted (VNC-30).
+  - Clipboard sync is off by default.
+  - View-only mode is available for screens you only watch.
+
+## 13. Local Sources: Mirroring, Web and Video
+
+### Phone mirror
+
+- `MediaProjection` → `VirtualDisplay` → `SurfaceTexture`, zero-copy.
+- Constraints:
+  - Consent is required each session.
+  - Android 14+ requires a foreground service of type `mediaProjection`.
+  - Newer Android versions allow sharing a single app. [VERIFY versions.]
+- Touch input goes to the phone itself, which is natural because the mirrored content *is* the phone.
+
+### Web screens
+
+- The app may create **its own** virtual displays (`VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY`) without special permission. It shows a `Presentation` containing a WebView there, rendering into a `SurfaceTexture`.
+- This general trick lets ArcDesk turn any of its own Android views into a floating screen: web, PDF (`PdfRenderer`), notes, a dashboard.
+
+### Video
+
+- Media3 ExoPlayer → `Surface` from `SurfaceTexture`, zero-copy.
+- Pairs with the cinema preset and, later, virtual environments.
+
+## 14. Virtual Displays via Shizuku
+
+- **What it is:** Shizuku runs a service with shell (adb) privileges, without root, and the app calls hidden system APIs through it.
+- **What ArcDesk would do with it:**
+  - Create virtual displays that other apps can run on.
+  - Launch apps on them (`ActivityOptions.setLaunchDisplayId` or `am start --display`).
+  - Inject input into them per display.
+- **Reference implementation:** scrcpy (Apache-2.0).
+  - `--new-display` has existed since 3.0 (late 2024).
+  - Resizable displays came with `--flex-display` in 4.0.
+  - Copy its approach to display flags, not its code wholesale.
+- **Hidden-API drift is real.** Reports include an `AbstractMethodError` on a Pixel 8 running Android 16, and launcher taps not working on some Android 17 devices (fixed in scrcpy 5.1). Isolate everything behind an adapter with per-version shims.
+- **Setup:**
+  - Pair Wireless Debugging once, in a guided flow.
+  - Without root, Shizuku must be restarted after each reboot.
+  - Root is optional.
+- **Behaviour:**
+  - Each app display becomes a floating screen.
+  - Input routing follows section 15.
+  - IME behaviour on secondary displays needs testing. [VERIFY]
+- **Distribution:** hidden-API use is a Play Store policy risk (R10), so Shizuku features ship in GitHub and F-Droid builds, or are compiled out of Play builds.
+
+## 15. Input and Focus
+
+### Gaze focus
+
+- Keyboard input goes to the floating screen nearest the centre of your view.
+- Hysteresis prevents flicker at screen edges.
+- A subtle focus outline shows which screen has focus.
+- A "focus lock" toggle pins focus to one screen.
+- This is what makes several VNC and SSH screens usable without a mouse.
+
+### Phone as trackpad
+
+- Relative pointer on the focused screen.
+- Tap to click; two-finger tap for right click; two-finger scroll.
+- Three-finger swipe moves focus to the next screen.
+
+### Keyboard
+
+- **Bluetooth keyboard:** the ArcDesk activity on the phone receives key events and forwards them. The same hotkeys as desktop work, such as Ctrl+Alt+Space to recenter.
+- **Soft keyboard:** a phone-side text field feeds the focused source. The Android IME gives voice dictation for free.
+
+### Bluetooth mouse
+
+- Pointer capture (`requestPointerCapture`) gives relative motion, routed to the focused source.
+- Moving past a screen edge hands the pointer to the neighbouring floating screen, like multi-monitor on a desktop.
+
+### Gaze pointer (optional)
+
+- Head direction coarsely positions the cursor; the trackpad refines it.
+
+## 16. Phone UI and Control
+
+### Roles of the phone screen
+
+- Control panel: a port of the desktop panel's room map and sliders.
+- Trackpad and keyboard.
+- Hosts and connections.
+- Workspaces.
+
+### Quick actions
+
+- Recenter, mode, stereo, hide, and change focus.
+
+### Workspaces
+
+- A workspace is a named set of sources plus their placement. For example, "Desk" holds the work Mac over VNC (three screens), an SSH session to a server, and a notes web screen.
+- Opening a workspace connects everything and restores the layout.
+
+### Screen-off operation
+
+- Dim the phone UI or let the screen turn off while the glasses keep rendering, to save battery. [VERIFY that a Presentation keeps running with the phone screen off. Likely needs a foreground service.]
+
+### Status
+
+- Glasses connection, IMU rate, glasses fps and render time.
+- Per-source state: update rate, bandwidth, round-trip time.
+
+## 17. Configuration and Shared Schema
+
+- JSON config using desktop key names where meaningful: `mode`, `fov_diagonal`, `predict_ms`, `jitter_deg`, `follow_threshold`, `stereo`, `ipd_mm`, and `screens[]` with `yaw`, `pitch`, `roll`, `distance`, `width`, `curvature`, `opacity`, `enabled`.
+- New `source` forms:
+
+| Source string | Meaning |
+|---|---|
+| `vnc:<host-id>` | all screens of a VNC host (modes A, B, D) |
+| `vnc:<host-id>#<n>` | one remote screen |
+| `ssh:<host-id>` | an SSH terminal session |
+| `web:<url>` | a web screen |
+| `video:<uri>` | a video screen |
+| `mirror` | the phone's own screen |
+| `app:<package>` | an app on a Shizuku virtual display |
+| `test` | test pattern |
+
+- Hosts are stored separately from layout. Secrets live only in Keystore-encrypted storage.
+- Workspaces and presets can be exported and imported, without secrets.
+- Later: sync presets with desktop ArcDesk through `arcdesk host`.
+
+## 18. Third-Party Libraries and Licensing
+
+ArcDesk is MIT. ✓ = compatible to bundle, ⚠ = compatible with conditions, ✗ = GPL (reference only, or a separate program).
+
+| Library | Use | License | Status |
+|---|---|---|---|
+| sshj | SSH client | Apache-2.0 | ✓ [VERIFY] |
+| Apache MINA SSHD | SSH client | Apache-2.0 | ✓ |
+| JSch (mwiede fork) | SSH client | BSD-style | ✓ [VERIFY] |
+| Termux `terminal-emulator` / `terminal-view` | terminal emulation | Apache-2.0 (app itself is GPLv3) | ✓ [VERIFY per-directory LICENSE.md] |
+| xterm.js | terminal in WebView | MIT | ✓ |
+| Shizuku API | elevated APIs | Apache-2.0 | ✓ [VERIFY] |
+| scrcpy | reference for virtual displays and input injection | Apache-2.0 | ✓ (reference) |
+| Media3 / ExoPlayer | video | Apache-2.0 | ✓ |
+| FreeRDP | RDP (phase 7) | Apache-2.0 | ✓ [VERIFY Android build] |
+| noVNC | browser VNC client | MPL-2.0 | ⚠ (not planned) |
+| LibVNCClient / LibVNCServer | VNC | GPL-2.0+ | ✗ |
+| AVNC, bVNC | Android VNC apps | GPL-3.0 | ✗ reference only |
+| TigerVNC | VNC client and server | GPL-2.0 | ✗ client; ✓ as a separate server program on hosts |
+| mosh | mobile shell | GPL-3.0 [VERIFY] | ✗ |
+
+## 19. Performance Budgets
+
+All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
+
+| Item | Target |
+|---|---|
+| Head tracking input | 500 Hz (RayNeo), prediction 16 ms default |
+| Glasses render rate | 120 Hz where the mode is available, otherwise 60 Hz; GPU ≤ 4 ms per frame on a recent flagship [target] |
+| Head-motion latency | independent of network (P1) |
+| VNC text work, 1080p, Wi-Fi | 30–60 updates/s; input-to-update about round-trip time + encode + decode + one frame |
+| VNC multi-screen | three 1080p remote screens without dropping the glasses' render rate |
+| Terminal | 120 Hz scrolling with glyph-atlas text |
+| Battery | ≥ 2 h with glasses powered and one VNC host [target; measure in S6] |
+| Thermal | sustained use without throttling below 60 Hz; offer a 60 Hz cap and lower VNC quality on battery saver |
+
+## 20. Phased Plan
+
+### Phase 0: Feasibility spikes
+
+- [ ] S1 Read the RayNeo IMU over Android USB host while the glasses display video (R1).
+- [ ] S2 Presentation on the glasses at 1920×1080 at 120 Hz. Measure frame pacing on the real path (R2).
+- [ ] S3 Minimal Kotlin RFB client against TigerVNC Xvnc and macOS Screen Sharing: one texture on the glasses.
+- [ ] S4 macOS per-display ports, including desktop ArcDesk's virtual displays (5901+), and the "one display controllable" behaviour.
+- [ ] S5 Shizuku: create a virtual display, launch an app on it, inject input, on the target phone.
+- [ ] S6 Battery and thermal baseline with the glasses attached.
+- [ ] S7 Confirm licenses of chosen libraries (section 18 [VERIFY] items).
+- [ ] S8 Pass-through charging adapter: video + IMU + charging at once.
+- [ ] S9 Head tracking in the emulator: IMU replay driver plus a live `arcdesk imu-bridge` from desktop ArcDesk over `adb reverse` (section 24.2).
+- [ ] S10 Confirm a `Presentation` runs on an emulator secondary display, as a stand-in for the glasses (section 24.2).
+- [ ] S11 Build the Glasses USB Probe tool before the phone arrives. It runs fallback levels L0–L2 automatically and exports a report (sections 25.5, 26.3).
+- [ ] S12 L5 prototype, phone-free: a XIAO nRF52840 Sense streams IMU data over Bluetooth into desktop ArcDesk (`--tracker ble:`).
+- [ ] S13 L6 prototype, phone-free: webcam head pose (MediaPipe) on the Mac feeds desktop ArcDesk as a yaw-correction source.
+- [ ] S14 L4 design study: off-the-shelf USB-C passthrough options that keep DisplayPort Alt Mode, and an MCU for USB host. Paper study, no build yet.
+- [ ] S15 `arcdesk record`, `arcdesk imu-bridge` and `--tracker replay:` in desktop ArcDesk, using the shared sample format (section 27).
+
+### Phase 1: Core
+
+- [ ] Gradle project in `android/` (Kotlin; minSdk per D2).
+- [ ] RayNeo driver (+ XREAL experimental), USB device filter, buttons.
+- [ ] Fusion and pose ports with unit tests using desktop fixtures.
+- [ ] GLES renderer: curved screens, supersampling, stereo; frame pacing from S2.
+- [ ] `ScreenSource` interface; test-pattern source.
+- [ ] Phone UI: recenter, modes, presets, room map.
+- [ ] Config storage, presets, per-device calibration.
+
+### Phase 2: VNC (first-class)
+
+- [ ] Handshakes (VNC-01); security None and VNC Auth (VNC-02).
+- [ ] Encodings (VNC-10, VNC-11); pseudo-encodings (VNC-20 to VNC-25).
+- [ ] Multi-monitor modes A, B and C (section 8.4); placement seeded from the remote layout.
+- [ ] Resolution negotiation (section 8.5).
+- [ ] Input: pointer, keys, scroll, clipboard (section 8.8).
+- [ ] ARD auth (VNC-03) and VeNCrypt (VNC-04).
+- [ ] Saved hosts, mDNS discovery, Wake-on-LAN, auto-reconnect (section 8.9).
+- [ ] Adaptive quality and status metrics (section 8.6).
+- [ ] Test matrix and fuzzing (VNC-30 to VNC-33).
+- [ ] Gaze focus and trackpad routing (section 15), needed to make multi-screen VNC usable.
+
+### Phase 3: SSH
+
+- [ ] SSH transport (D4), known hosts, Keystore keys (SSH-06, SSH-07).
+- [ ] Terminal emulator and GPU text (SSH-02, SSH-03, SSH-04).
+- [ ] Multiple sessions as screens, clipboard, scrollback (SSH-05, SSH-09).
+- [ ] Port forwarding and one-click VNC-over-SSH (SSH-08, section 12).
+
+### Phase 4: Local sources
+
+- [ ] Phone mirror (MediaProjection).
+- [ ] Web screens (app-owned virtual display + WebView).
+- [ ] Video (Media3).
+- [ ] Workspaces (section 16).
+
+### Phase 5: Shizuku virtual displays
+
+- [ ] Guided Shizuku setup.
+- [ ] App displays as floating screens, with input injection and IME handling.
+- [ ] Per-Android-version shims; build flavour without Shizuku for the Play Store.
+
+### Phase 6: Desktop ArcDesk as host
+
+- [ ] `arcdesk host` command (desktop repo): create displays, restore on exit.
+- [ ] `GET /api/host` with displays, ports and layout; phone auto-layout (Mode D).
+- [ ] macOS: rely on Screen Sharing per-display ports (if S4 passes), else a built-in RFB server.
+- [ ] Linux X11: per-monitor `x11vnc -clip` or a multi-screen server.
+
+### Phase 7: Beyond
+
+- [ ] H.264 remote video: Open H.264 encoding (VNC-12) or an ArcDesk stream from `arcdesk host` (VideoToolbox / VAAPI encode, MediaCodec decode, zero-copy texture).
+- [ ] RDP via FreeRDP.
+- [ ] Virtual environments, gaze pointer, phone air mouse.
+- [ ] Mosh (SSH-12), Termux local shell (SSH-13).
+- [ ] Distribution: GitHub releases, F-Droid, and possibly a Play build without Shizuku.
+
+### Phase 8: Head-tracking fallbacks (as S1 results require)
+
+- [ ] L1 alternate transfer methods in the Android driver.
+- [ ] L2 Shizuku and root paths.
+- [ ] L5 add-on IMU: firmware plus an Android Bluetooth tracker.
+- [ ] L6 camera tracker on Android: yaw correction, follow mode, lean-in depth.
+- [ ] L4 head-tracking dongle prototype, only if L0–L3 fail on target phones and L5 isn't good enough.
+- [ ] L7 pan-with-phone mode.
+
+## 21. Risks and Issues
+
+| ID | Risk | Impact | Mitigation | Status |
+|---|---|---|---|---|
+| R1 | The glasses' IMU interface may not be reachable from Android while in DisplayPort Alt Mode | no head tracking | spike S1 first; fall back to locked mode. [v1.2] Fallback ladder L0–L7 (section 26): make it read the sensor; locked mode is the last resort | Open |
+| R2 | Frame pacing on the external display follows the phone panel's vsync (as on macOS) | judder, 60 fps cap | spike S2; presentation-time APIs; measure the real path | Open |
+| R3 | Battery drain and thermal throttling from powering the glasses and rendering | short sessions | pass-through charging (S8), 60 Hz cap, adaptive VNC quality | Open |
+| R4 | Few phones have DisplayPort Alt Mode | small audience | publish a compatibility list; detect and explain in the app | Open |
+| R5 | Shizuku hidden APIs change between Android versions and vendor ROMs | app displays break | adapter shims, optional feature, follow scrcpy fixes | Open |
+| R6 | GPL contamination via a VNC library | license conflict with MIT | own RFB client (D7); license review S7 | Mitigated by design |
+| R7 | VNC server diversity: macOS ARD auth and display quirks, RealVNC RA2, uneven encodings | some hosts don't work | test matrix VNC-31 and VNC-33; per-host compatibility profiles; document unsupported servers | Open |
+| R8 | Wi-Fi latency and jitter for remote content | laggy remote UI (screens stay steady, P1) | ContinuousUpdates, adaptive quality, 5 GHz/6 GHz guidance, later H.264 | Open |
+| R9 | Text legibility at about 48 px/deg | eye strain | resolution negotiation (8.5), supersampling, see-through-aware themes | Open |
+| R10 | Play Store policy for hidden APIs or screen capture | removal from the store | GitHub/F-Droid builds; Play flavour without Shizuku | Open |
+| R11 | MediaProjection consent and foreground-service rules tighten | mirror friction | treat mirror as secondary; prefer app-owned displays and VNC | Open |
+| R12 | Security: untrusted server data, weak VNC auth, stored credentials | compromise | fuzzing, bounds checks, SSH/TLS by default, Keystore | Open |
+| R13 | Head-tracking dongle (L4): high-speed signal integrity and alt-mode negotiation through a passthrough board | no video or dropouts through the dongle | start from off-the-shelf passthrough boards; prototype only if L0–L3 and L5 are insufficient | Open |
+| R14 | Add-on IMU (L5): Bluetooth latency and jitter, mechanical alignment with the glasses | lag or tilt | timestamps + batching + prediction; the two-pose calibrate wizard; a rigid mount | Open |
+| R15 | Camera head tracking (L6): quality with glasses on, lighting, latency | jitter or lost tracking | use as a correction source with confidence gating, not as the primary tracker | Open |
+
+## 22. Open Questions and Decisions
+
+| ID | Question | Proposal | Status |
+|---|---|---|---|
+| D1 | Where does the Android code live? | `android/` folder in the arcdesk repo (shared fixtures, presets, protocol notes) | Accepted [v1.3] |
+| D2 | Minimum Android version | API 29 (Android 10); revisit after S5 | Accepted [v1.3] |
+| D3 | Graphics API | GLES 3.0 (simpler port, external textures); Vulkan only if pacing demands it | Accepted [v1.3] |
+| D4 | SSH library | sshj or Apache MINA SSHD; pick after a spike on Ed25519, forwarding and API ergonomics | Accepted [v1.3]: chosen by a short comparison (execution plan task 4.1) |
+| D5 | Terminal emulator | Termux `terminal-emulator` if the license is confirmed, else our own VT parser | Accepted [v1.3]: Termux library if execution plan task 0.2 confirms Apache-2.0, otherwise our own parser |
+| D6 | Distribution | GitHub releases + F-Droid first; Play later without Shizuku | Amended [v1.3]: GitHub releases now; F-Droid once the repo is public (F-Droid only takes public open-source projects); Play later without Shizuku |
+| D7 | VNC implementation | own Kotlin RFB client (MIT); no GPL libraries | Accepted [v1.3] |
+| D8 | Gaze focus on by default? | yes, with an indicator and a lock toggle | Accepted [v1.3] |
+| D9 | Should desktop ArcDesk also gain a VNC client (remote screens on desktop glasses)? | later; share protocol test fixtures | Accepted [v1.3]: later, after the Android VNC client works |
+| D10 | Put platform-neutral code (protocols, fusion, pose, RFB, VT parser, config) in a Kotlin Multiplatform module? | yes: Android + JVM targets now, wasmJs optional (section 24.3) | Accepted [v1.3] |
+| D11 | Make head tracking a pluggable, fusable interface from day one? | yes (section 27.1) | Accepted [v1.3] |
+| D12 | One sample format for recordings, the IMU bridge, the add-on IMU and the dongle? | yes (section 27.3) | Accepted [v1.3] |
+| D13 | First fallback hardware if S1 fails | L5 add-on IMU first (cheap, fast to build); L4 dongle only if L5 isn't good enough | Accepted [v1.3] |
+
+## 23. Verification Notes and Sources
+
+Checked on 2026-12-14 by web search. These are secondary sources unless noted.
+
+**Termux terminal libraries**
+
+- The Termux app is GPLv3, while its terminal code derives from Android Terminal Emulator (Apache-2.0).
+- Confirm the per-directory `LICENSE.md` files before use.
+- Sources: [termux/termux-app](https://github.com/termux/termux-app), [DEV Community write-up](https://dev.to/vorg/terminal-emulator-application-for-android-539h), [tildegit Termux commit on license exceptions](https://tildegit.org/Termux/termux-app/src/commit/70e1accafe4a17e52c7c5364c78287b04564f9a9).
+
+**scrcpy virtual displays**
+
+- `--new-display` arrived in 3.0 (late 2024), and resizable `--flex-display` in 4.0.
+- Reports: issues on a Pixel 8 with Android 16, and on some Android 17 devices (fixed in 5.1).
+- No minimum Android version was found in the docs.
+- Sources: [scrcpy virtual_display.md](https://sources.debian.org/src/scrcpy/3.3.4-1/doc/virtual_display.md), [scrcpy 3.0 coverage](https://ubuntuhandbook.org/index.php/2024/12/scrcpy-3-0-virtual-display-linux-package), [scrcpy 4.0 coverage](https://ubuntuhandbook.org/index.php/2026/05/scrcpy-4-0-resizable-virtual-display/), [scrcpy v5.1 release notes](https://newreleases.io/project/github/Genymobile/scrcpy/release/v5.1), [scrcpy issue 6331](https://github.com/Genymobile/scrcpy/issues/6331).
+
+**VNC multi-screen**
+
+- ExtendedDesktopSize and SetDesktopSize allow up to 255 screens in one framebuffer, and the server may accept or refuse layout requests.
+- TigerVNC 1.3.0 and later supports this.
+- Xvnc's `AcceptSetDesktopSize` is on by default (secondhand report).
+- Sources: [RFB protocol (vncdotool copy of rfbproto)](https://vncdotool.readthedocs.io/en/0.8.0/rfbproto.html), [xrdp wiki: Xvnc multi-monitor and resize](https://github.com/neutrinolabs/xrdp/wiki/Xvnc-backend-:-Multi-monitor-and-resize-support), [Guacamole issue 1196](https://issues.apache.org/jira/browse/GUACAMOLE-1196), [tigervnc-users thread](https://groups.google.com/g/tigervnc-users/c/RVZ9JjBvQdg).
+
+**macOS per-display VNC ports**
+
+- Port 5900 serves the primary display, 5901 the second and 5902 the third.
+- Community reports say only one display may be controllable at a time; Apple has not confirmed this.
+- Sources: [Apple Remote Desktop User Guide](https://support.apple.com/en-euro/guide/remote-desktop/apd5fcc5d03/mac), [Edovia Screens: display selection](https://help.edovia.com/en/screens-5/features/display-selection), [Apple Community thread](https://discussions.apple.com/thread/8199989?page=1).
+
+**From the desktop ArcDesk work (verified on hardware, 2026-12-02)**
+
+- The RayNeo protocol and its 500 Hz IMU.
+- macOS GL buffer swaps paced by the main display, fixed by Core Animation presentation.
+- These details are recorded in the arcdesk README and source.
+
+
+## 24. Development Environment and Tooling
+
+### 24.1 WebAssembly Android emulation in Chrome: not suitable
+
+Running Android inside Chrome through WebAssembly is not a workable development environment for ArcDesk:
+
+- **What exists:** browser Android emulation today means an x86 PC emulator compiled to WebAssembly (v86) booting old Android-x86 images.
+  - v86's readme lists Android-x86 as tested up to 4.4-r2. A public demo boots 5.1.
+  - Reports describe very slow boots.
+- **Missing pieces:** there is no GPU acceleration (software rendering only) and no ARM app support.
+- **No hardware access:** it can't reach the glasses. There is no USB passthrough for the head-tracking interface and no external DisplayPort display, so spikes S1, S2 and S8 are impossible there.
+- **Too old:** those Android versions predate the APIs this plan relies on (D2 proposes Android 10 or later).
+
+Verdict: not a development target. The options below cover the same needs.
+
+### 24.2 What to use instead
+
+| Need | Tool |
+|---|---|
+| Daily UI, rendering, VNC and SSH work | **Android Studio emulator** (hardware-accelerated). Extended controls can add up to two secondary displays to a running device, standing in for the glasses, so `Presentation` code runs unchanged [VERIFY with spike S10]. The host computer is reachable at `10.0.2.2`, so the Docker VNC/SSH test servers (VNC-31) work directly. |
+| Head tracking in the emulator | **Replay:** a fake glasses driver plays recorded IMU frames (the `tests/test_core.py` fixtures plus longer recordings). **Live bridge:** desktop ArcDesk reads the real glasses and streams IMU samples to the app over `adb reverse tcp:7701`, through a new `arcdesk imu-bridge` command (spike S9). |
+| Real hardware | Phone + glasses, using **ADB over Wi-Fi** (Wireless debugging, Android 11+), because the glasses occupy the phone's only USB-C port. |
+| Many phone models | Remote real-device streaming from Android Studio, for compatibility checks without glasses. [VERIFY availability and limits.] |
+| Fast logic tests | JVM unit tests for the shared core (section 24.3). |
+
+### 24.3 Shared core with Kotlin Multiplatform (where WebAssembly does help)
+
+WebAssembly is useful for running **ArcDesk's own core** in a browser, rather than Android itself:
+
+- **The shared module (decision D10):** platform-neutral code lives in a Kotlin Multiplatform module:
+  - RayNeo and XREAL parsing,
+  - fusion and pose,
+  - the RFB protocol and decoders,
+  - the terminal VT parser,
+  - config and presets.
+- **Targets:**
+  - Android, for the app.
+  - JVM, for fast tests; it could later power a desktop client.
+  - Optionally `wasmJs`. Kotlin/Wasm is Stable as of Kotlin 2.5.0 (December 2026), per the release notes, although some stability tables still say Beta.
+- **A browser test harness (desktop Chrome only):**
+  - WebHID could read the glasses' vendor HID interface directly from a page when the glasses are plugged into a computer. [VERIFY that Chrome's HID blocklist allows this interface.]
+  - WebGL2 draws the floating screens.
+  - The Window Management API can place a full-screen window on the glasses' display.
+  - This is handy for tuning fusion and rendering, and for demos with real glasses, without a phone.
+- **Limits of the harness:**
+  - WebHID is not available in Chrome for Android.
+  - Browsers can't open raw TCP connections, so VNC and SSH in the harness need a WebSocket bridge (websockify). That is fine for testing decoders, not for the product.
+
+### 24.4 Recommendation
+
+- **Daily work:** the Android Studio emulator, with a secondary display and IMU replay or the live bridge.
+- **Hardware spikes S1, S2, S6 and S8:** a real phone and glasses, over wireless ADB.
+- **Fast tests:** a Kotlin Multiplatform core with JVM tests from the start.
+- **Browser harness:** optional, once the core exists.
+
+### 24.5 Sources (checked 2026-12-14)
+
+- **v86:** [v86 repository](https://github.com/copy/v86), [v86 Android-x86 issue](https://github.com/copy/v86/issues/224).
+- **Emulator secondary displays:** [Android emulator extended controls](https://developer.android.com/studio/run/emulator-extended-controls), [AOSP multi-display testing](https://source.android.com/docs/core/display/multi_display/testing-dev-environment).
+- **WebHID:** [WebHID on caniuse](https://caniuse.com/webhid), [Chrome WebHID guide](https://developer.chrome.com/docs/capabilities/hid).
+- **Kotlin/Wasm:** [Kotlin 2.5.0 release coverage](https://alternativeto.net/news/2026/12/kotlin-2-5-0-makes-kotlin-wasm-stable-and-adds-java-28-support/), [Kotlin/Wasm overview](https://kotlinlang.org/docs/wasm-overview.html), [Kotlin Multiplatform platform stability](https://kotlinlang.org/docs/multiplatform/supported-platforms.html).
+
+## 25. Development Without a Phone
+
+### 25.1 Short answer
+
+- **Yes for most of the app.** Most of the code and design can move forward without a phone or a USB debugging cable.
+- **No for the hardware questions.** Two questions decide whether the plan works as designed, and they can't be answered without a phone:
+  - Can Android read the glasses' motion sensor while the glasses are its display? (S1)
+  - Can it draw on the glasses at a smooth 120 Hz? (S2)
+- **S1 is no longer a go/no-go.** If the answer is no, the fallback ladder in section 26 makes the phone read the sensor another way.
+
+### 25.2 "No adb" clarified
+
+"No adb" doesn't have to mean no Android tooling:
+
+- **Emulator:** Android Studio talks to its own emulator through adb behind the scenes, with nothing to set up.
+- **Wireless adb:** only needed once a real phone is involved. The phone's single USB-C port is taken by the glasses, so debugging goes over Wi-Fi (Android 11+).
+- **No Android tooling at all:** the Kotlin Multiplatform core with JVM tests (section 24.3) and the desktop-Chrome harness still work.
+
+### 25.3 Work that needs no phone
+
+| Area | What gets built | How it's tested | Useful even if S1 fails? |
+|---|---|---|---|
+| Glasses protocols | RayNeo/XREAL parsing in the shared core | the real captured frames from `tests/test_core.py`; more recordings via `arcdesk record` (S15) | yes (also feeds the fallbacks L4/L5) |
+| Head tracking | fusion and pose ports | golden tests: the same recordings through the Python and Kotlin filters must agree | yes |
+| VNC client | handshakes, auth, encodings, multi-screen, input | the Docker server matrix (VNC-31), fuzzing (VNC-30) | yes (and reusable by desktop ArcDesk, D9) |
+| SSH + terminal | transport, keys, VT parser, GPU text | a Docker `sshd`; recorded terminal streams | yes |
+| Android app shell | phone UI, `Presentation` renderer, sources | emulator with a secondary display (S10) | yes |
+| Live head tracking in the emulator | `arcdesk imu-bridge` on the Mac with the real glasses | turn your head, watch the emulator's screens respond | yes |
+| Mac-side host work | S4 per-display ports, `arcdesk host` prototype | macOS Screen Sharing + ArcDesk virtual displays | yes |
+| Legibility | text size and resolution rules (8.5) | the same glasses on the Mac with desktop ArcDesk | yes |
+| Fallback prototypes | L5 add-on IMU, L6 webcam head pose | against desktop ArcDesk on the Mac (S12, S13) | these exist *because* S1 might fail |
+| First-phone readiness | Glasses USB Probe tool (S11) | unit-tested against fake USB descriptors | yes |
+
+### 25.4 What needs a phone with video out, plus the glasses
+
+- **S1:** the motion sensor through Android's USB host API while the glasses are its display.
+- **S2:** frame pacing and 120 Hz on the external display. Emulator speed says nothing about this.
+- **Plug-in behaviour:** the USB permission prompt and auto-launch via the device filter. The emulator can't pass the glasses through.
+- **S6, S8:** battery, heat and the charging adapter.
+- **Real networks:** Wi-Fi latency on the phone.
+- **S5:** Shizuku behaviour on a given phone and Android version. The emulator can test the basic mechanism (S10) but not vendor ROMs.
+
+### 25.5 Phone-free milestones
+
+| Milestone | Deliverable | Done when |
+|---|---|---|
+| M1 Core | shared Kotlin module: protocols, fusion, pose, config | golden tests pass against the Python implementation on recorded data |
+| M2 VNC core | RFB client with VNC-01/02/10/11/20–24 | connects to every server in the Docker matrix; multi-screen layouts split correctly; fuzzers run clean |
+| M3 SSH core | SSH transport, keys, VT parser | interactive session against Docker `sshd`; `vim` and `tmux` render correctly from recordings |
+| M4 App shell | Android app in the emulator: phone UI, renderer on a secondary display, VNC/SSH/web/video screens | a VNC desktop and a terminal float on the emulator's secondary display |
+| M5 Live tracking | `arcdesk imu-bridge` → emulator | head turns on the real glasses move the emulator's screens with stable latency |
+| M6 Mac-side de-risking | S4, `arcdesk host` prototype, S12, S13 | per-display ports answered; add-on IMU and webcam head pose drive desktop ArcDesk |
+| M7 First-phone readiness | Glasses USB Probe (S11) | one session with a phone answers S1 and picks a ladder level automatically |
+
+Suggested order: M1 → M2 → M3, then M4 and M5, with M6 and M7 alongside. Get a phone before investing heavily in Android-specific rendering and frame pacing (S2).
+
+### 25.6 Choosing a phone for the first hardware session
+
+- USB-C DisplayPort Alt Mode, confirmed with the glasses. [VERIFY current model list]
+- Android 10 or later (D2); Android 13 or later preferred for current USB, foreground-service and MediaProjection behaviour.
+- A recent GPU, so 120 Hz rendering is realistic.
+- Optional: an unlockable bootloader, to test the root path (L2b).
+
+### 25.7 Emulator notes
+
+- No sign (as of 2026-12-14) that the Android Emulator is dropping Intel Mac hosts. The release notes mention only a Windows hypervisor-driver change (AEHD sunset on 2026-12-31). [VERIFY the requirements page before relying on it.]
+- Emulator rendering goes through the Mac's GPU, so its frame rate is not representative of a phone.
+
+## 26. Motion Sensor Access: Fallback Ladder
+
+Principle P9: if Android can't read the motion sensor, ArcDesk makes it read the motion sensor. Each level below is a different way to get head-rotation data into the phone. The app tries the software levels automatically. The hardware levels are accessories the user chooses.
+
+### 26.1 Why direct access might fail
+
+| Failure | Description | Detected by (S11 probe) |
+|---|---|---|
+| F1 | The phone's port doesn't carry USB 2.0 data while in DisplayPort Alt Mode, so the glasses' USB device never appears | no device in `UsbManager.getDeviceList()` |
+| F2 | The kernel HID driver holds the interface and the forced claim doesn't release it cleanly (reads stay "busy" on some stacks) | claim succeeds, reads fail or time out |
+| F3 | Another app or vendor service (for example a glasses companion app) holds the device | claim fails |
+| F4 | The glasses expose the sensor only after a specific command, or on a different interface or endpoint | device present, no IMU frames after `IMU on` |
+| F5 | Interrupt endpoint behaviour differs on the phone (packet sizes, polling) | short or partial frames |
+| F6 | Permission flow problems: the prompt doesn't appear, or permission is lost on replug | no permission / repeated prompts |
+
+Background: Android's `claimInterface(intf, force = true)` disconnects the kernel driver from an interface when needed. There are reports of trouble when claiming without `force` on devices the kernel already owns. In libusb practice, detached HID interfaces sometimes still read "busy". No source found confirms how Android handles a HID-class sensor like this one. [VERIFY in S1]
+
+### 26.2 The ladder
+
+| Level | Approach | Needs | Quality | Works with | Effort |
+|---|---|---|---|---|---|
+| **L0** | Direct: `UsbManager` permission, `claimInterface(force = true)`, interrupt IN reads, commands out | nothing extra | full: 500 Hz, about 2 ms | phones where USB 2.0 data works alongside video | in the plan (phase 1) |
+| **L1** | Alternate transfer methods: HID `GET_REPORT` control transfers if the interrupt endpoint misbehaves; other interfaces; claim → `IMU on` → re-request ordering; re-plug/re-enumerate handling | nothing extra | full or slightly lower rate | F2, F4, F5 | small |
+| **L2a** | Shizuku (shell privileges): inspect USB state (`dumpsys usb`), grant USB permission without the dialog, unbind a holding service [VERIFY which of these shell can do] | Shizuku setup | full | F3, F6 | small–medium |
+| **L2b** | Root: read `/dev/hidraw*` directly, or unbind `usbhid` through sysfs | rooted phone | full | F2, F3 | small |
+| **L3** | Topology: an adapter or dock that passes DisplayPort Alt Mode *and* USB 2.0 data to the glasses (vendor charging adapters, docks with alt-mode passthrough) [VERIFY products] | an adapter | full | F1 on some phones | buy and test |
+| **L4** | **ArcDesk head-tracking dongle**: a USB-C passthrough board between phone and glasses. DisplayPort lanes, CC, SBU and power pass straight through; the USB 2.0 pair goes to a small microcontroller acting as USB host (ESP32-S3 USB OTG, or RP2040 with PIO-USB). It speaks the RayNeo/XREAL protocol and forwards samples to the phone over Bluetooth LE, or as a simple USB serial device on the phone side | custom hardware | high: 500 Hz at the glasses, Bluetooth adds a few ms | **any host with DisplayPort over USB-C**: every phone, and also iPhones with USB-C, handheld consoles and laptops without drivers | high (R13) |
+| **L5** | **Add-on IMU**: a clip-on Bluetooth board with its own motion sensor, for example a Seeed XIAO nRF52840 Sense (nRF52840, Bluetooth 5, 6-axis LSM6DS3TR-C IMU, battery charger, 21 × 17.5 mm). Streams timestamped samples at about 200 Hz in batches; the two-pose `calibrate` wizard aligns its axes with the glasses | a small board and a mount | good: Bluetooth latency hidden by prediction; jitter handled with device timestamps | any glasses, any phone, any computer | medium (R14) |
+| **L6** | **Camera head tracking**: the phone's front camera (or a laptop webcam) with MediaPipe Face Landmarker (`tasks-vision`, `LIVE_STREAM` mode, facial transformation matrix) gives head rotation *and position* at camera rate | the phone propped facing you | too slow to be the only tracker for anchored screens; good for follow mode, as an absolute yaw reference against drift, and for lean-in depth | any glasses | medium (R15) |
+| **L7** | Software fallbacks: locked mode; "pan with the phone" (drag on the trackpad or tilt the phone to look around the workspace); focus by swipe instead of gaze | nothing | no head tracking | everything | small |
+
+### 26.3 How the app chooses
+
+1. On connect, the S11 probe logic runs: is the device present, can it be claimed, do IMU frames arrive, at what rate?
+2. L0 → L1 → L2 are tried automatically, in order, and the result is remembered per phone and glasses.
+3. If all software levels fail, the app explains which failure (F1–F6) occurred and offers the accessory options (L3, L5, L6, later L4), with setup guides.
+4. L7 is always available, so the app stays usable while an accessory is on its way.
+5. Several sources can run at once. For example, L5 provides rotation and L6 corrects yaw drift and adds lean-in depth (section 27.2).
+
+### 26.4 Why L5 comes before L4 (D13)
+
+- **L5** is cheap, works with every phone and every pair of glasses, and can be prototyped today against desktop ArcDesk on the Mac (S12).
+- **L4** is the most seamless: nothing to wear, full sensor quality. It also turns ArcDesk's tracking into a product for any USB-C display host, but needs real hardware engineering:
+  - impedance-controlled high-speed lanes,
+  - untouched USB-PD alt-mode negotiation,
+  - an enclosure.
+
+### 26.5 Bonus uses, even if L0 works
+
+- **L6 corrects yaw drift.** The glasses have no usable compass, so yaw drifts slowly. A camera that sees your face gives an absolute reference to correct it, and gives head position for the lean-in depth idea in the desktop roadmap.
+- **L5 brings head tracking to other glasses.** Glasses with no sensor, or one ArcDesk can't read, gain head tracking.
+- **L4 helps beyond Android.** It gives head tracking to devices that will never run ArcDesk's USB driver.
+
+## 27. Head-Tracking Sources and Shared Sample Format
+
+### 27.1 Tracker interface (sketch, shared core)
+
+```kotlin
+interface HeadTracker {
+    val name: String                         // "rayneo-usb", "xiao-ble", "camera", "replay", "bridge"
+    val capabilities: TrackerCaps            // rateHz, providesRawImu, providesOrientation, providesPosition, absoluteYaw
+    val status: StateFlow<TrackerStatus>     // Searching, Streaming(rateHz), Lost(reason)
+    val samples: Flow<TrackerSample>         // device-timestamped
+    fun start(); fun stop()
+    fun command(c: TrackerCommand) {}        // e.g. IMU on/off, 3D/2D, refresh rate for the glasses' own driver
+}
+
+sealed interface TrackerSample {
+    val tDeviceNs: Long; val tHostNs: Long
+    data class Imu(override val tDeviceNs: Long, override val tHostNs: Long,
+                   val gyro: Vec3 /* rad/s, body */, val accel: Vec3 /* m/s² */) : TrackerSample
+    data class Orientation(override val tDeviceNs: Long, override val tHostNs: Long,
+                           val q: Quat, val confidence: Float) : TrackerSample   // camera, on-chip fusion sensors
+    data class Position(override val tDeviceNs: Long, override val tHostNs: Long,
+                        val p: Vec3, val confidence: Float) : TrackerSample      // camera lean-in
+}
+```
+
+### 27.2 Fusion with several sources
+
+- **One primary rotation source:** raw IMU (L0–L5) runs through the existing filter.
+- **Secondary absolute references:** camera yaw (L6) or a magnetometer is blended in with a small gain, gated on confidence. This corrects slow yaw drift without adding the camera's latency to head motion.
+- **Position:** position samples (L6) feed only the optional lean-in depth effect; rotation never waits for them.
+- **Time alignment:** each source's device clock is mapped to the phone's clock with a running offset estimate, so prediction uses the true sample age.
+
+### 27.3 Shared sample format
+
+One format for desktop recordings (`arcdesk record`), the live bridge (`arcdesk imu-bridge`), the L5 add-on firmware and the L4 dongle:
+
+```
+header (once):  magic "ADIM", u16 version=1, u16 flags,
+                utf-8 JSON metadata: device name, source kind, nominal rate,
+                axis convention ("x right, y up, z towards the face"), units
+frame (each):   u8 kind (1 = imu, 2 = orientation, 3 = position), u8 len,
+                u64 t_device_ns,
+                imu:          f32 gyro[3] rad/s, f32 accel[3] m/s²
+                orientation:  f32 q[4] (w, x, y, z), f32 confidence
+                position:     f32 p[3] metres, f32 confidence
+little-endian; batching = several frames per packet or Bluetooth notification
+```
+
+A JSON-lines variant with the same fields serves debugging and tests.
+
+### 27.4 Transports
+
+| Transport | Used by |
+|---|---|
+| File (`.adim`) | recordings, replay (`--tracker replay:<file>` on desktop, a replay tracker in the app) |
+| TCP, port 7701 | `arcdesk imu-bridge` → emulator (via `adb reverse tcp:7701 tcp:7701`) or → phone over Wi-Fi |
+| Bluetooth LE GATT notifications | L5 add-on, L4 dongle |
+| USB serial (CDC) | L4 dongle, phone-side option |
+
+### 27.5 Desktop ArcDesk additions (arcdesk repo, small and phone-free)
+
+- `arcdesk record [--seconds N] FILE`: record the glasses' IMU to `.adim`.
+- `arcdesk imu-bridge [--port 7701]`: stream live samples to the Android app.
+- `--tracker replay:<file>` and `--tracker ble:<name>`: replay recordings, and test the L5 add-on with the desktop renderer.
+
+### 27.6 Sources (checked 2026-12-14)
+
+- **Android USB host:** [Android USB host overview](https://developer.android.com/develop/connectivity/usb/host); [`claimInterface(intf, force)` reference (Xamarin mirror)](https://man.hubwiz.com/docset/Mono.docset/Contents/Resources/Documents/api.xamarin.com/monodocc88f-8.html).
+- **Claiming already-owned interfaces:** [report of trouble claiming without force (Stack Overflow mirror)](https://kiwix.lema.org/stackoverflow.com_en_all_2023-11/questions/27786196/android-usb-host-api-taking-away-ttyacm-file); [libhid "busy after force open" report](https://lists.alioth.debian.org/pipermail/libhid-discuss/2009-September/000697.html).
+- **XIAO nRF52840 Sense:** [Seeed wiki](https://wiki.seeedstudio.com/XIAO_BLE/), [IMU usage](https://wiki.seeedstudio.com/XIAO-BLE-Sense-IMU-Usage/), [Zephyr board docs](https://docs.zephyrproject.org/latest/boards/seeed/xiao_ble/doc/index.html).
+- **MediaPipe:** [Face Landmarker Android guide](https://developers.google.com/edge/mediapipe/solutions/vision/face_landmarker/android).
+- **Android Emulator:** [release notes](https://developer.android.com/studio/releases/emulator).
+
+---
+
+## Version History
+
+| Date | Version | Summary |
+|---|---|---|
+| 2026-12-15 | 1.3 | Recorded decisions D1–D13 after a guided review with the user. All accepted as proposed except D6, which was amended (F-Droid once the repo is public). D4 is settled by execution plan task 4.1 and D5 by task 0.2. |
+| 2026-12-14 | 1.2 | Added section 25 (Development Without a Phone: scope, milestones M1–M7, phone choice, emulator notes), section 26 (Motion Sensor Access: Fallback Ladder L0–L7, failure modes F1–F6, selection logic) and section 27 (pluggable HeadTracker interface, multi-source fusion, shared `.adim` sample format, transports, desktop additions). Added principle P9, spikes S11–S15, phase 8, risks R13–R15, decisions D11–D13; annotated R1 and section 5 with the ladder. |
+| 2026-12-14 | 1.1 | Added section 24 (Development Environment and Tooling): WebAssembly Android emulation in Chrome assessed as unsuitable; Android Studio emulator with secondary displays, IMU replay and live `arcdesk imu-bridge`, wireless ADB, Kotlin Multiplatform shared core with an optional desktop-Chrome WebHID/WebGL harness. Added spikes S9–S10 and decision D10. |
+| 2026-12-14 | 1.0 | Created. Captures the Android feasibility discussion (Kotlin app, glasses driver and tracking, Presentation rendering, mirroring, Shizuku virtual displays, built-in SSH terminal). Adds VNC as a first-class source: own MIT RFB client, multi-monitor modes A–D, resolution negotiation, security, host matrix, and desktop ArcDesk as a VNC host. Adds phased plan, risks, decisions, licensing and verification notes. |
+
+---
+
+Edit Protocol at the top of the document. Rules: never overwrite, always append, increment version in header and filename, log changes in a dedicated section, mark deprecated content inline rather than deleting, don't renumber existing sections.
