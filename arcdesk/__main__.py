@@ -3,6 +3,8 @@
   arcdesk                      run (same as `arcdesk run`)
   arcdesk run [options]        start the virtual monitor environment
   arcdesk probe                check the glasses: device info, IMU rate, buttons
+  arcdesk record FILE          record head tracking to a file (.adim or .jsonl)
+  arcdesk imu-bridge           stream live head tracking over TCP (Android emulator, tools)
   arcdesk displays             list displays as ArcDesk sees them
   arcdesk ctl <action>         control a running instance (recenter, mode, toggle, ...)
   arcdesk init [--preset P]    write a config file you can edit
@@ -88,6 +90,96 @@ def cmd_probe(a) -> int:
     print("device:", json.dumps(dev.status()))
     print("gyro bias (deg/s):", [round(math.degrees(b), 4) for b in filt.bias])
     dev.stop()
+    return 0
+
+
+def _tracker_meta(dev, kind: str, cfg) -> dict:
+    import datetime
+    st = dev.status()
+    return {"device": st.get("model") or st.get("name") or kind, "tracker": kind,
+            "imu_axes": cfg.imu_axes or "x,y,z", "arcdesk": __version__,
+            "created": datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="seconds")}
+
+
+def _open_tracker(a, cfg, on_sample, on_event=None):
+    from .devices import create, detect
+    kind = a.tracker or cfg.tracker
+    if kind == "auto":
+        found = detect()
+        if not found:
+            print("No supported glasses found over USB; use --tracker sim:sweep to test without them.",
+                  file=sys.stderr)
+            return None, kind
+        kind = found[0][0]
+    return create(kind, on_sample, on_event or (lambda n, d: None), cfg), kind
+
+
+def cmd_record(a) -> int:
+    from . import adim
+    cfg = cfgmod.load(a.config)
+    state = {"t": 0, "n": 0, "w": None, "last_clock": 0.0}
+
+    def on_sample(s):
+        w = state["w"]
+        if w is None:
+            return
+        state["t"] += int(round(s.dt * 1e9))
+        w.imu(state["t"], s.gyro, s.accel)
+        state["n"] += 1
+        now = time.monotonic()
+        if now - state["last_clock"] >= 1.0:
+            state["last_clock"] = now
+            w.write(adim.CLOCK, state["t"], time.monotonic_ns())
+
+    dev, kind = _open_tracker(a, cfg, on_sample)
+    if dev is None:
+        return 1
+    dev.start()
+    t_wait = time.time()
+    while not dev.connected and time.time() - t_wait < 5:
+        time.sleep(0.05)
+    state["w"] = adim.Writer(a.file, _tracker_meta(dev, kind, cfg))
+    print(f"recording {kind} to {a.file} for {a.seconds:g} s (Ctrl+C to stop early)")
+    t0 = time.time()
+    try:
+        while time.time() - t0 < a.seconds:
+            time.sleep(0.25)
+            sys.stdout.write(f"\r{time.time() - t0:6.1f} s  {state['n']:7d} samples   ")
+            sys.stdout.flush()
+    except KeyboardInterrupt:
+        pass
+    dev.stop()
+    w, state["w"] = state["w"], None
+    w.close()
+    print(f"\nwrote {state['n']} samples to {a.file}")
+    return 0 if state["n"] else 1
+
+
+def cmd_imu_bridge(a) -> int:
+    from .bridge import ImuBridge
+    cfg = cfgmod.load(a.config)
+    bridge = ImuBridge(a.host, a.port)
+    dev, kind = _open_tracker(a, cfg, bridge.on_sample)
+    if dev is None:
+        return 1
+    bridge.meta.update(_tracker_meta(dev, kind, cfg))
+    if a.host not in ("127.0.0.1", "localhost", "::1"):
+        print("warning: the bridge is unauthenticated; anyone on this network can read your head motion",
+              file=sys.stderr)
+    port = bridge.start()
+    dev.start()
+    print(f"IMU bridge: {kind} on {a.host}:{port}   (Android emulator: adb reverse tcp:{port} tcp:{port})")
+    t0 = time.time()
+    try:
+        while not a.seconds or time.time() - t0 < a.seconds:
+            time.sleep(0.5)
+            sys.stdout.write(f"\r{bridge.sent:8d} samples sent   {bridge.clients} client(s)   ")
+            sys.stdout.flush()
+    except KeyboardInterrupt:
+        pass
+    print()
+    dev.stop()
+    bridge.stop()
     return 0
 
 
@@ -255,7 +347,7 @@ def main(argv=None) -> int:
     r = sub.add_parser("run", help="start ArcDesk")
     r.add_argument("--preview", action="store_true", help="render into a normal window (no glasses display)")
     r.add_argument("--preset", choices=list(cfgmod.PRESETS), help="screen layout preset")
-    r.add_argument("--tracker", help="auto | rayneo | xreal | sim:sweep | sim:mouse | sim:still")
+    r.add_argument("--tracker", help="auto | rayneo | xreal | sim:sweep | sim:mouse | sim:still | replay:<file>")
     r.add_argument("--mode", choices=["anchored", "follow", "locked"])
     r.add_argument("--source", help="override every screen's source (virtual | test | display:<name>)")
     r.add_argument("--port", type=int, help="control panel port")
@@ -274,6 +366,19 @@ def main(argv=None) -> int:
     cal = sub.add_parser("calibrate", help="work out how the IMU is mounted (interactive)")
     cal.add_argument("--save", action="store_true")
     cal.set_defaults(fn=cmd_calibrate)
+
+    rec = sub.add_parser("record", help="record head tracking to a file (.adim, or .jsonl for text)")
+    rec.add_argument("file")
+    rec.add_argument("--seconds", type=float, default=10)
+    rec.add_argument("--tracker", help="auto | rayneo | xreal | sim:sweep | replay:<file>")
+    rec.set_defaults(fn=cmd_record)
+
+    br = sub.add_parser("imu-bridge", help="stream live head tracking over TCP (ADIM format)")
+    br.add_argument("--port", type=int, default=7701)
+    br.add_argument("--host", default="127.0.0.1", help="listen address (default: this machine only)")
+    br.add_argument("--tracker", help="auto | rayneo | xreal | sim:sweep | replay:<file>")
+    br.add_argument("--seconds", type=float, default=0, help="stop after N seconds (default: run until Ctrl+C)")
+    br.set_defaults(fn=cmd_imu_bridge)
 
     d = sub.add_parser("displays", help="list displays")
     d.set_defaults(fn=cmd_displays)

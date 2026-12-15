@@ -1,6 +1,7 @@
 """Unit tests for the platform-independent core (run: python -m pytest tests)."""
 import json
 import math
+from pathlib import Path
 import threading
 import time
 import urllib.request
@@ -16,13 +17,11 @@ from arcdesk.pose import PoseController
 
 DEG = math.pi / 180
 
-# Real frames captured from the RayNeo glasses (lying upside down on a desk).
-IMU_FRAME = bytes.fromhex(
-    "996540007d7b9dbe730413c1c17c64c0d8e686bd10ee0e3dfcd59cbc00b8b64100c08f4000d83dc2f0506e000000ea43"
-    "0000000000601f42f7506e00f7506e00")
-INFO_FRAME = bytes.fromhex(
-    "99c840000dda6d00003000231150415535352000003500014665622031382032303235001900021278110b00000001"
-    "01000000000000c0400000c040150d0100")
+# Real frames captured from the RayNeo glasses (lying upside down on a desk),
+# shared with the Android app's tests (testdata/README.md).
+TESTDATA = Path(__file__).resolve().parent.parent / "testdata"
+IMU_FRAME = bytes.fromhex((TESTDATA / "rayneo" / "imu_frame.hex").read_text().strip())
+INFO_FRAME = bytes.fromhex((TESTDATA / "rayneo" / "info_frame.hex").read_text().strip())
 
 
 # ----------------------------------------------------------------------- math

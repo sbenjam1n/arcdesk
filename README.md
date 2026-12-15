@@ -339,6 +339,8 @@ arcdesk run --preview --tracker sim:sweep                 # a slow scripted look
 |---|---|
 | `arcdesk run` | start ArcDesk |
 | `arcdesk probe [--seconds N]` | show live head tracking and button events, to check your glasses work |
+| `arcdesk record FILE [--seconds N] [--tracker T]` | record head tracking to a file (`.adim`, or `.jsonl` for text; format in [docs/adim-format.md](docs/adim-format.md)) |
+| `arcdesk imu-bridge [--port 7701] [--tracker T]` | stream live head tracking over TCP, for the Android app in the emulator (`adb reverse tcp:7701 tcp:7701`) or your own tools |
 | `arcdesk calibrate [--save]` | work out how the motion sensor is mounted, in two steps, if the scene moves the wrong way |
 | `arcdesk displays` | list displays with ids, resolutions, positions, and main, built-in and mirroring flags |
 | `arcdesk init [--preset P] [--force]` | write a config file to edit; it won't overwrite an existing one without `--force` |
@@ -351,7 +353,7 @@ arcdesk run --preview --tracker sim:sweep                 # a slow scripted look
 |---|---|
 | `--preset NAME` | screen layout: `single`, `big`, `ultrawide`, `triple`, `stack`, `mirror`, `test` |
 | `--mode MODE` | `anchored`, `follow` or `locked` |
-| `--tracker T` | `auto` (default), `rayneo`, `xreal`, `sim:sweep`, `sim:mouse`, `sim:still` |
+| `--tracker T` | `auto` (default), `rayneo`, `xreal`, `sim:sweep`, `sim:mouse`, `sim:still`, or `replay:<file>` to replay a recording |
 | `--source S` | override every screen's source: `virtual`, `test` or `display:<name>` |
 | `--stereo` | side-by-side 3D |
 | `--preview` | render into a normal window instead of the glasses |

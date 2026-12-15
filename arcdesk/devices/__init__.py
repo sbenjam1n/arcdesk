@@ -26,11 +26,14 @@ def detect() -> list:
 
 
 def create(kind: str, on_sample, on_event, cfg):
-    """Instantiate a tracker. kind: auto | rayneo | xreal | sim[:sweep|still|mouse]."""
+    """Instantiate a tracker. kind: auto | rayneo | xreal | sim[:sweep|still|mouse] | replay:<file>."""
     if kind == "auto":
         found = detect()
         kind = found[0][0] if found else "rayneo"  # rayneo reader waits for hot-plug
         log.info("tracker: %s", found[0][1] if found else "no glasses yet, waiting for RayNeo hot-plug")
+    if kind.startswith("replay:"):
+        from .replay import Replay
+        return Replay(on_sample, on_event, path=kind.split(":", 1)[1])
     if kind.startswith("sim"):
         from .sim import Simulated
         motion = kind.split(":", 1)[1] if ":" in kind else "sweep"
