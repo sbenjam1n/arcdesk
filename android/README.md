@@ -3,15 +3,15 @@
 This directory holds the Android version of ArcDesk:
 
 - [Implementation index](../Plans/arcdesk-android-implementation-v1.4.md): the design.
-- [Execution plan](../Plans/arcdesk-android-execution-plan-v1.3.md): the tasks and their status.
+- [Execution plan](../Plans/arcdesk-android-execution-plan-v1.4.md): the tasks and their status.
 
 ## Layout
 
 | Module | What | Status |
 |---|---|---|
-| `core` | Kotlin Multiplatform core with no Android dependencies, tested on the JVM. Contains the glasses protocols (RayNeo, XREAL), head-tracking fusion and pose, the [ADIM sample format](../docs/adim-format.md), config (the same JSON as desktop ArcDesk) and screen geometry. | JVM target builds; 30 tests |
+| `core` | Kotlin Multiplatform core with no Android dependencies, tested on the JVM. Contains the glasses protocols (RayNeo, XREAL), head-tracking fusion and pose, the [ADIM sample format](../docs/adim-format.md), config (the same JSON as desktop ArcDesk), screen geometry, multi-source fusion, and the VNC (RFB) client in `dev.arcdesk.core.vnc`. | JVM target builds; 64 tests |
 | `app` | the Android app | not started (execution plan phase 5) |
-| `testinfra` | Docker VNC and SSH servers for the protocol tests | not started (phases 3 and 4) |
+| `testinfra` | Docker VNC and SSH servers for the protocol tests | [`vnc/`](testinfra/vnc/README.md): TigerVNC Xvnc; SSH not started (phase 4) |
 
 ## Build and test
 
@@ -20,6 +20,18 @@ You need JDK 17. The Gradle wrapper downloads everything else.
 ```sh
 cd android
 ./gradlew :core:jvmTest
+```
+
+The VNC client is also tested against a real TigerVNC server in Docker. The decoded desktop must equal the server's own screenshot pixel for pixel, and a three-monitor layout must come back on request:
+
+```sh
+android/testinfra/vnc/run-integration.sh          # from the repo root; needs Docker
+```
+
+To save a remote desktop as one PNG per remote screen:
+
+```sh
+VNC_PASSWORD=... ./gradlew :core:vncShot -Pargs="HOST PORT OUTDIR [--layout 3x1920x1080]"
 ```
 
 ## Shared test data
