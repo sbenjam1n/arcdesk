@@ -1,9 +1,9 @@
 # ArcDesk for Android: Execution Plan
 
-Index Version: 1.5
+Index Version: 1.6
 Created: 2026-12-15
 Companion index: `Plans/arcdesk-android-implementation-v1.4.md` **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
-Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server.
+Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done).
 
 ---
 
@@ -117,6 +117,15 @@ As of 2026-12-15:
   - Finding: Debian's `x0vncserver` wrapper forces `-localhost=1` and its own password file; remote clients are dropped right after connecting. Start `X0tigervnc` directly. Worth a troubleshooting line in the user docs (8.6).
   - New: `Keysym` maps Android key codes (checked against the SDK's `android.jar`) and text to X11 keysyms; `RfbClient.scroll`, `typeText` and `placePointer`.
   - `android/core` now has 71 tests (5 need the Docker servers and are skipped otherwise).
+- **[v1.6]** As of 2026-12-15 (`/loop`, fourth round):
+  - Tight (7) decodes every method: fill, JPEG (through a `JpegDecoder`; ImageIO on the JVM, BitmapFactory to come in the app), and basic compression with copy, palette and gradient filters over four zlib streams with resets. A Tight pixel is R, G, B, unlike ZRLE's B, G, R.
+  - The client offers Tight after ZRLE, JPEG quality and compression levels (changeable mid-session with `configureEncodings`), Fence and ContinuousUpdates. It answers server fence requests at once, and `pingFence` measures round-trip time.
+  - The test desktop gained a photo-like window (about 40,000 colours). Against the servers: lossless Tight equals ZRLE pixel for pixel, also at compression level 9. With JPEG at quality 6, the photo's mean error per channel is 0.34 on TigerVNC and 1.10 on x11vnc. Continuous updates arrive without requests on Xvnc and x0vncserver (3 in 2.5 s from xclock alone), with 25–29 fence requests answered and ping RTTs of 3–17 ms in Docker.
+  - Finding: TigerVNC re-sends JPEG areas losslessly once they stop changing (its lossless refresh). So a quick JPEG session is not necessarily a cheaper one, and bandwidth comparisons for 3.10 must look at steady state and at moving content separately. Today's byte counts compare nothing.
+  - Finding: x11vnc uses JPEG for anti-aliased text too (errors up to 127 at glyph edges), so with x11vnc the adaptive controller should prefer lossless encodings for text-heavy screens (3.10). x11vnc does not offer continuous updates or fences, so RTT there has to come from update round trips.
+  - Finding (likely): x11vnc can hold back a pointer move while the client is not reading updates. The test failed about half the time until it kept the connection serviced while waiting. A live client always reads, so the app is not affected, but the app's input path must not stall the reader (5.6).
+  - `run-integration.sh` keeps each server's results in `android/build/vnc-it/`, and CI uploads them when the job fails.
+  - `android/core` now has 78 tests (7 need the Docker servers).
 
 ## Index Cross-Reference
 
@@ -268,7 +277,7 @@ Milestone M2. The RFB client lives in `core` (JVM-testable). Exit: rungs C-1 and
   - *Refs:* VNC-10, R12. *Depends:* 3.3. *Done when:* the decoded output matches a reference capture, per encoding, against the matrix. `PF` · Agent
   - **[v1.4]** All six decoders written, with bounds checks; randomized round trips through independent test encoders pass for every one (ZRLE and Zlib keep one zlib stream across rectangles), and hostile data raises `RfbException` without crashing. Against Xvnc: ZRLE equals the server's screenshot, and Hextile and Raw equal ZRLE. Zlib, TRLE and CopyRect still need a server that sends them (x11vnc, 3.1).
   - **[v1.5]** Zlib verified against x11vnc (same pixels as ZRLE); CopyRect verified against Xvnc (a moved window, then pixel-exact against `xwd`).
-- [ ] **3.5 Tight encoding with JPEG.**
+- [x] **3.5 Tight encoding with JPEG.** **[v1.6]** Done 2026-12-15: `TightDecoder` with `JpegDecoder` (`ImageIoJpegDecoder` on the JVM); verified against Xvnc, x0vncserver and x11vnc (lossless methods exact; JPEG close to the server's screenshot). The Android `BitmapFactory` decoder is part of 5.6.
   - Hide the JPEG decoder behind an interface: ImageIO on the JVM, `BitmapFactory` on Android.
   - *Refs:* VNC-11. *Depends:* 3.4. *Done when:* Tight sessions decode correctly from Xvnc. `PF` · Agent
 - [ ] **3.6 Pseudo-encodings.**
@@ -277,6 +286,7 @@ Milestone M2. The RFB client lives in `core` (JVM-testable). Exit: rungs C-1 and
   - *Refs:* VNC-20 to VNC-25. *Depends:* 3.4. *Done when:* each is negotiated and exercised against a server that supports it. `PF` · Agent
   - **[v1.4]** Done and exercised against Xvnc: Cursor (-239), ExtendedDesktopSize (-308, including SetDesktopSize status), LastRect (-224). Done, unit-tested only: DesktopSize (-223), DesktopName (-307). Server Fence and EndOfContinuousUpdates messages are parsed, but the client does not yet enable ContinuousUpdates or answer fences. Still to do: XCursor, ContinuousUpdates/Fence, compression and quality levels, QEMU extended keys.
   - **[v1.5]** Cursor also exercised against x11vnc (18×18 shape). x0vncserver sends an empty shape.
+  - **[v1.6]** Done and exercised against Xvnc and x0vncserver: ContinuousUpdates (-313; enabled, unrequested updates, disabled with EndOfContinuousUpdates) and Fence (-312; requests answered, client pings echoed). Compression levels (-256 to -247) and JPEG quality levels (-32 to -23) are offered and accepted by all three servers. Still to do: XCursor (-240) and QEMU extended keys (-258).
 - [x] **3.7 Multi-screen modes A and C.** **[v1.4]** Done 2026-12-15 on the JVM: the screen list from ExtendedDesktopSize is kept in `Framebuffer.screens`; `setDesktopSize` asks for a layout; against Xvnc a 3×1920×1080 request returns three screens at x = 0, 1920, 3840 with status OK, and `vncShot` writes one crop per screen (rung C-2). Placing the crops as surfaces is 5.6.
   - Split the ExtendedDesktopSize screen list into surface crops.
   - SetDesktopSize layout requests: for example, the `triple` preset asks for three 1920×1080 screens.
@@ -296,6 +306,7 @@ Milestone M2. The RFB client lives in `core` (JVM-testable). Exit: rungs C-1 and
   - Measure update rate, bandwidth and round-trip time (via Fence).
   - Switch between ZRLE and Tight+JPEG, and set the quality level, from those measurements.
   - *Refs:* R§8.6. *Depends:* 3.5, 3.6. *Done when:* a bandwidth-shaped test (`tc` in Docker) shows the controller adapting. `PF` · Agent
+  - **[v1.6]** Building blocks exist: `pingFence`/`lastRttMs`, `configureEncodings` (switch encoding, JPEG quality and compression mid-session), `Update.changedArea`, `bytesReceived`, `tightStats`. See the v1.6 findings on TigerVNC's lossless refresh and x11vnc's JPEG for text.
 - [ ] **3.11 Decoder fuzzing.**
   - A JVM fuzzing harness (Jazzer, licence per 0.2) for every decoder and the message parser.
   - *Refs:* VNC-30, R12. *Depends:* 3.4 to 3.6. *Done when:* MT-9 is met and every crash found is fixed with a regression test. `PF` · Agent
@@ -638,6 +649,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-15 | 1.6 | Done: 3.5 (Tight with JPEG; every Tight method; verified on all three servers). 3.6 now has ContinuousUpdates, Fence, compression and quality levels, all exercised; XCursor and QEMU keys remain. Building blocks for 3.10 noted. Findings: TigerVNC's lossless refresh muddies JPEG bandwidth comparisons; x11vnc uses JPEG for text and has no continuous updates; x11vnc can hold back pointer moves while the client is not reading. `android/core` has 78 tests. |
 | 2026-12-15 | 1.5 | Three-server VNC matrix (Xvnc, x11vnc, x0vncserver) in Docker and CI; all pass the five integration tests. Done: 3.4 (TRLE unit-only caveat). 3.8 done except the extended clipboard. Findings: `placePointer` replaces the single connect-time pointer event (corrects v1.4); x0vncserver needs client-sent Shift; x11vnc has no horizontal wheel; x0vncserver sends no cursor shape; Debian's x0vncserver wrapper forces localhost. `android/core` has 71 tests. |
 | 2026-12-15 | 1.4 | VNC client core (phase 3 begins). Done: 3.3, 3.7, 3.13. In progress: 3.1 (TigerVNC in Docker plus CI job), 3.2, 3.4, 3.6, 3.8. Rungs C-1 and C-2 met on the JVM: pixel-exact against the server's own screenshot; three-monitor layout via SetDesktopSize. Findings: send a pointer event at connect (TigerVNC otherwise draws the cursor into the image); TigerVNC never sends Zlib or TRLE. `android/core` has 64 tests. |
 | 2026-12-15 | 1.3 | Main-session `/loop` takes over from the overnight fork. CI fixed (branch trigger `master`) and green; actions bumped (0.4). Done: 1.9 (sources, hosts, workspaces, key preservation) and 1.11 (multi-source fusion; synthetic MT-15 0.32°). `android/core` has 44 tests. |
