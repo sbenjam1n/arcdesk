@@ -15,3 +15,4 @@ dependencyResolutionManagement {
 
 rootProject.name = "arcdesk-android"
 include(":core")
+include(":app")

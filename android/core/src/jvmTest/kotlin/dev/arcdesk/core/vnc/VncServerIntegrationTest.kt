@@ -381,7 +381,7 @@ class VncServerIntegrationTest {
         println("$kind: continuous updates: $ticks updates in 2.5 s; fences answered ${c.fencesAnswered}; ping RTT ${c.lastRttMs} ms")
         assertTrue(c.lastRttMs != null, "$kind: no answer to a fence ping")
         c.enableContinuousUpdates(false)
-        while (c.readMessage() != ServerEvent.EndOfContinuousUpdates) Unit
+        while (c.readMessage() != ServerEvent.EndOfContinuousUpdates) { }
         assertTrue(!c.continuousUpdatesActive)
         c.close()
     }

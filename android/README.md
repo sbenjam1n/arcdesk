@@ -3,24 +3,28 @@
 This directory holds the Android version of ArcDesk:
 
 - [Implementation index](../Plans/arcdesk-android-implementation-v1.4.md): the design.
-- [Execution plan](../Plans/arcdesk-android-execution-plan-v1.9.md): the tasks and their status.
+- [Execution plan](../Plans/arcdesk-android-execution-plan-v1.10.md): the tasks and their status.
 
 ## Layout
 
 | Module | What | Status |
 |---|---|---|
-| `core` | Kotlin Multiplatform core with no Android dependencies, tested on the JVM. Contains the glasses protocols (RayNeo, XREAL), head-tracking fusion and pose, the [ADIM sample format](../docs/adim-format.md), config (the same JSON as desktop ArcDesk), screen geometry, multi-source fusion, and the VNC (RFB) client in `dev.arcdesk.core.vnc`. | JVM target builds; 102 tests |
-| `app` | the Android app | not started (execution plan phase 5) |
+| `core` | Kotlin Multiplatform core with a JVM and an Android target. Contains the glasses protocols (RayNeo, XREAL), head-tracking fusion and pose, the [ADIM sample format](../docs/adim-format.md), config (the same JSON as desktop ArcDesk), screen geometry, multi-source fusion, and the VNC (RFB) client in `dev.arcdesk.core.vnc`. The JVM and Android targets share the TLS, socket and zlib code (`javaMain`). Android decodes Tight JPEG with BitmapFactory. | Both targets build; 102 JVM tests, 50 Android host tests (Robolectric) |
+| `app` | the Android app (minSdk 29) | A placeholder Activity that links the core, so the APK, lint and CI cover the Android side. The real app is execution plan phase 5. |
 | `testinfra` | Docker VNC and SSH servers for the protocol tests | [`vnc/`](testinfra/vnc/README.md): TigerVNC Xvnc, x11vnc, x0vncserver; SSH not started (phase 4) |
 
 ## Build and test
 
-You need JDK 17. The Gradle wrapper downloads everything else.
+You need JDK 17 and the Android SDK. Point to the SDK with `ANDROID_HOME`, or with `sdk.dir` in `android/local.properties`; that file is not committed. Android Studio's SDK works. The Gradle wrapper downloads everything else, including a missing SDK platform.
 
 ```sh
 cd android
-./gradlew :core:jvmTest
+./gradlew check            # the JVM tests, the Android host tests, the app's tests and lint
+./gradlew :core:jvmTest    # only the JVM tests
+./gradlew :app:assembleDebug
 ```
+
+The Android host tests run under Robolectric with its native graphics and Conscrypt. That means they exercise Android's own JPEG decoder and TLS provider on the build machine: every recorded VNC session is replayed through `AndroidJpegDecoder`, and the VeNCrypt tests are repeated with Conscrypt. Lint checks the core's Android code against minSdk 29 and treats warnings as errors.
 
 The VNC client is also tested against three real VNC servers in Docker (TigerVNC Xvnc, x11vnc, x0vncserver). The decoded desktop must equal the server's own screenshot pixel for pixel, a three-monitor layout must come back on request (Xvnc), and pointer, wheel and typed input must arrive in the X server exactly as sent. Encrypted connections (VeNCrypt over TLS) are tested against all three with a throwaway certificate: an unknown certificate must be refused and its fingerprint reported, and a pinned one must carry a pixel-exact session. Cursor shapes, keyboard scancodes and the clipboard (UTF-8 where the server allows it) are checked inside the X server too:
 

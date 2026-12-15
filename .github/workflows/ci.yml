@@ -33,7 +33,8 @@ jobs:
         run: python -m pytest -q
 
   android-core:
-    name: Android core (Kotlin, JVM)
+    # The runner's preinstalled Android SDK (ANDROID_HOME); AGP fetches a missing platform itself.
+    name: Android (core on JVM and Android, app, lint)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -45,8 +46,21 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v6
-      - name: Test
-        run: ./gradlew :core:jvmTest --console=plain
+      - name: Robolectric's Android jars
+        uses: actions/cache@v5
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('android/core/build.gradle.kts') }}
+      - name: Check (jvmTest, Android host tests under Robolectric, app unit tests, lint, debug APK)
+        run: ./gradlew check :app:assembleDebug --console=plain
+      - name: Keep the test and lint reports of a failed run
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: android-reports
+          path: |
+            android/core/build/reports/
+            android/app/build/reports/
 
   vnc-integration:
     name: VNC client vs real servers (Docker)

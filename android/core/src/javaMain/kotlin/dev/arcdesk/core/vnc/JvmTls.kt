@@ -62,6 +62,10 @@ class JvmTls(
         return tls
     }
 
+    // Lint (CustomX509TrustManager) warns about any custom trust manager because many trust everything.
+    // This one accepts a certificate only on an exact SHA-256 pin; everything else goes to the
+    // platform's own trust managers, host-name check included, and is refused if they refuse it.
+    @Suppress("CustomX509TrustManager")
     private inner class Trust : X509ExtendedTrustManager() {
         var rejected: X509Certificate? = null
 
@@ -129,11 +133,10 @@ internal class TlsTransport(private val inner: RfbTransport, private val engine:
         while (true) {
             when (engine.handshakeStatus) {
                 SSLEngineResult.HandshakeStatus.NEED_WRAP -> wrap(EMPTY)
-                SSLEngineResult.HandshakeStatus.NEED_UNWRAP, SSLEngineResult.HandshakeStatus.NEED_UNWRAP_AGAIN ->
-                    if (!unwrapOnce()) throw RfbException("the server closed the connection during the TLS handshake")
                 SSLEngineResult.HandshakeStatus.NEED_TASK -> runTasks()
-                SSLEngineResult.HandshakeStatus.FINISHED, SSLEngineResult.HandshakeStatus.NOT_HANDSHAKING -> return
-                null -> return
+                SSLEngineResult.HandshakeStatus.FINISHED, SSLEngineResult.HandshakeStatus.NOT_HANDSHAKING, null -> return
+                // NEED_UNWRAP, and on the JVM the DTLS-only NEED_UNWRAP_AGAIN (Android does not have it)
+                else -> if (!unwrapOnce()) throw RfbException("the server closed the connection during the TLS handshake")
             }
         }
     }
@@ -169,7 +172,7 @@ internal class TlsTransport(private val inner: RfbTransport, private val engine:
             SSLEngineResult.Status.OK -> {}
             SSLEngineResult.Status.BUFFER_UNDERFLOW -> {
                 val need = engine.session.packetBufferSize
-                if (netIn.capacity() < need) netIn = ByteBuffer.allocate(need).put(netIn.flip())
+                if (netIn.capacity() < need) { netIn.flip(); netIn = ByteBuffer.allocate(need).put(netIn) }   // flip() returns Buffer on Android
                 if (!netIn.hasRemaining()) throw RfbException("TLS record larger than ${netIn.capacity()} bytes")
                 val n = inner.read(netIn.array(), netIn.position(), netIn.remaining())
                 if (n < 0) return false

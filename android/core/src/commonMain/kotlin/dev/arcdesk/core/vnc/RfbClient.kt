@@ -150,7 +150,7 @@ class RfbClient(
         try {
             handshakeSteps()
         } catch (e: Throwable) {
-            runCatching { transport.close() }
+            try { transport.close() } catch (_: Exception) {}
             throw e
         }
     }

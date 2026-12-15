@@ -1,9 +1,9 @@
 # ArcDesk for Android: Execution Plan
 
-Index Version: 1.9
+Index Version: 1.10
 Created: 2026-12-15
 Companion index: `Plans/arcdesk-android-implementation-v1.4.md` **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
-Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9). **[v1.9]** Every pseudo-encoding and input path in the plan is done and exercised against real servers (3.6, 3.8 done), including Unicode clipboard and keyboard scancodes.
+Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9). **[v1.9]** Every pseudo-encoding and input path in the plan is done and exercised against real servers (3.6, 3.8 done), including Unicode clipboard and keyboard scancodes. **[v1.10]** Phase 0 is done: the core builds for Android too, a placeholder app builds an APK, and CI runs the Android host tests (Robolectric) and lint.
 
 ---
 
@@ -142,7 +142,7 @@ As of 2026-12-15:
   - Finding: anonymous TLS (the VeNCrypt TLS* subtypes, and TigerVNC's choice when no certificate is configured) is not available on the JVM or Android: the anonymous cipher suites are disabled. The client raises `AnonymousTlsOnlyException`, and the app may reconnect unencrypted only if the user allows it for that host. The user-facing advice is to give the server a certificate.
   - Finding: x11vnc 0.9.16 needs an RSA key (it fails on EC keys), offers VeNCrypt only in `-ssl` mode (which turns every unencrypted type off), waits about 1.5 s per connection for a raw TLS client before sending its RFB version, and sets up one TLS connection at a time.
   - Fix found by that last point: `handshake()` left the socket open when it failed. After a refused certificate, the open socket blocked x11vnc's next connection. The client now closes the connection on any handshake failure (wrong password, refused certificate, anything else) and sends the TLS alert first.
-  - Note: client writes now go through a lock (`SendLock`, an expect/actual class), because the reader thread answers fences while the input thread sends events. The Android target (0.3) needs its own `actual`.
+  - Note: client writes now go through a lock (`SendLock`, an expect/actual class), because the reader thread answers fences while the input thread sends events. The Android target (0.3) needs its own `actual`. **[v1.10]** Resolved: the JVM and Android targets share one `actual` in the `javaMain` source set (0.3).
   - Explanation of the v1.7 CI failure (x11vnc, lossless Tight differing from ZRLE in 180 pixels): the 9×20 area is xterm's text cursor. It turns from filled to hollow when the pointer leaves the window, and the previous test leaves the pointer there. The encoding comparison now reconnects once when two connections differ; a decoding error would differ both times.
   - `android/core` now has 91 tests.
 - **[v1.9]** As of 2026-12-15 (`/loop`, seventh round):
@@ -156,6 +156,19 @@ As of 2026-12-15:
   - Correction (struck through in 3.6 and the v1.5 snapshot): x0vncserver sends real cursor shapes once the cursor changes while the client is connected.
   - Test-harness lessons: a scancode test that presses Caps Lock once leaves it on for the next test (lock keys are now pressed twice). The JUnit XML splits its output around characters outside the Basic Multilingual Plane (emoji), so it is read with an XML parser.
   - Tests: `android/core` has 102 tests; each Docker server passes 11 integration tests; the fuzzer has 20 seeds (one for these extensions) and 100,000 runs found nothing.
+- **[v1.10]** As of 2026-12-15 (`/loop`, eighth round):
+  - Done: 0.3 and 0.4. `./gradlew check` passes on the Mac and in CI. It runs the JVM tests, the Android host tests, the app's unit test and lint.
+  - Toolchain: Gradle 9.9.4, Kotlin 2.5.0, AGP 9.5.3, kotlinx-serialization 1.13.0, JDK 17; compileSdk and targetSdk 37, minSdk 29 (D2). AGP downloaded platform 37 by itself. The core uses AGP 9's Kotlin Multiplatform library plugin (`com.android.kotlin.multiplatform.library`, `kotlin { android { } }`), and the app uses AGP 9's built-in Kotlin support (no separate Kotlin Android plugin).
+  - Source sets: what both targets run on Java APIs is in `javaMain`: TLS (`JvmTls`), sockets, zlib and the send lock. It is a group in the default hierarchy template. Adding `dependsOn` by hand switches the template off, so Gradle warns. Test servers, encoders and the fixture files are in `javaTest`. `androidMain` has `AndroidJpegDecoder` (BitmapFactory, with the size in the header checked before decoding, as on the JVM).
+  - Finding: compiling the shared Java code for Android found three API differences, all in JDK 9 additions that Android lacks. `SSLEngineResult.HandshakeStatus.NEED_UNWRAP_AGAIN` is a DTLS status; the handshake now treats any other status as "unwrap". `ByteBuffer.flip()` returns `Buffer` on Android. `SSLSocketFactory.createSocket(Socket, InputStream, Boolean)` does not exist there; only a test used it. The JVM build alone would not have caught any of these, so the Android compile in CI is the check.
+  - Android host tests (Robolectric 4.18.1, SDK 35, native graphics):
+    - Every recorded session (3.12) replays through `AndroidJpegDecoder` to the same final framebuffer as on the JVM. For the two Tight JPEG recordings, Android's decoder (Skia with libjpeg-turbo, as built for the host) gives exactly the pixels ImageIO gives. Phones may still differ, because their Skia and libjpeg-turbo versions vary; the decoded pixels are checked against the JVM's only here.
+    - The 8 VeNCrypt tests (3.9) run again with Conscrypt, Android's TLS provider: TLS 1.3 with AES-128-GCM. Pins, the CA chain and the host-name check behave as on the JDK.
+    - The common tests run against the Android target as well. In all: 50 Android host tests, 102 JVM tests, 1 app test.
+  - Finding: Robolectric installs Conscrypt as the first security provider, and the JDK's own TLS then fails to start. It asks for EC parameters and gets Conscrypt's, which refuse the binary-field curves. So under Robolectric, the test server uses Conscrypt too.
+  - Lint: the core has the `com.android.lint` plugin. The app's lint also checks its dependencies, with warnings as errors. A planted API 34 call (`HexFormat`) in the core's Android code failed the build with NewApi against minSdk 29, then was removed.
+    - `CustomX509TrustManager` is suppressed on `JvmTls.Trust`, with the reason in the code. That trust manager accepts only an exact SHA-256 pin, and otherwise defers to the platform's managers, host name included.
+  - App (placeholder for 5.1): a plain Activity that lists the core's encodings. The 3.8 MB debug APK contains the core classes. It has no backups and no device transfer (`allowBackup=false` and data-extraction rules that exclude everything; 5.10 keeps secrets on the phone), the INTERNET permission, and a placeholder vector icon.
 
 ## Index Cross-Reference
 
@@ -188,17 +201,23 @@ Exit: decisions recorded, project skeleton builds, shared test data in place, em
   - Confirm licences from primary sources for: sshj, Apache MINA SSHD, the JSch fork, Termux `terminal-emulator`/`terminal-view`, the Shizuku API, usb-serial-for-android, MediaPipe `tasks-vision`, bleak and Jazzer.
   - Record links in R§18.
   - *Refs:* R§18, P4, R6. *Done when:* every ✓ in R§18 has a primary-source link and no GPL code is planned for the app. `PF` · Agent
-- [ ] **0.3 Gradle project skeleton in `android/`.** **[v1.2]** In progress: `android/` builds with the Gradle 9.4 wrapper, Kotlin 2.3.0 and JDK 17. `core` has the JVM target and `./gradlew :core:jvmTest` passes. The `android` target, `app` and `testinfra` come next; the local SDK is enough to add them.
+- [x] **0.3 Gradle project skeleton in `android/`.** ~~**[v1.2]** In progress: `android/` builds with the Gradle 9.4 wrapper, Kotlin 2.3.0 and JDK 17. `core` has the JVM target and `./gradlew :core:jvmTest` passes. The `android` target, `app` and `testinfra` come next; the local SDK is enough to add them.~~ **[v1.10]** Done 2026-12-15:
+  - Toolchain: Gradle 9.9.4, Kotlin 2.5.0, AGP 9.5.3.
+  - `core` has `jvm` and `android` targets (minSdk 29, compileSdk 37), with shared Java code in `javaMain`.
+  - `app` is a placeholder Activity that links the core.
+  - `testinfra/vnc` came with 3.1.
+  - `./gradlew check` passes on the Mac: JVM tests, Android host tests under Robolectric, app tests, lint. See the v1.10 snapshot.
   - `core`: Kotlin Multiplatform with `commonMain`, `jvm` and `android` targets; `wasmJs` deferred to 13.6.
   - `app`: Android application.
   - `testinfra`: Docker files for the VNC and SSH servers.
   - Use the current Kotlin and AGP versions.
   - *Refs:* R§4, R§24.3, D1, D10. *Depends:* 0.1. *Done when:* `./gradlew check` passes on the Mac with placeholder tests. `PF` · Agent
-- [ ] **0.4 Continuous integration.** **[v1.2]** In progress: `.github/workflows/ci.yml` runs the desktop pytest + pyflakes job and the Kotlin JVM tests. Linux only, one Python version, concurrency-cancelled to save metered minutes. Android unit tests are added with the `app` module.
+- [x] **0.4 Continuous integration.** **[v1.2]** In progress: `.github/workflows/ci.yml` runs the desktop pytest + pyflakes job and the Kotlin JVM tests. Linux only, one Python version, concurrency-cancelled to save metered minutes. Android unit tests are added with the `app` module.
   - A GitHub Actions workflow runs the desktop `pytest`, the Kotlin JVM tests and the Android unit tests.
   - Docker service jobs come in 3.1 and 4.2.
   - Keep it cheap: the repo is private and minutes are metered.
   - **[v1.3]** The trigger was `push: [main]` while the repo's branch is `master`, so no run had happened; now `[master, main]`. First runs green for the desktop and Kotlin JVM jobs (run 49493032624 and the next). Actions moved to checkout v7, setup-python v7, setup-java v6, setup-gradle v6 after deprecation warnings. Still pending: the Android unit-test job, with the `app` module.
+  - **[v1.10]** The Android job now runs `./gradlew check :app:assembleDebug`. That covers the core on the JVM and on Android (Robolectric), the app's tests, lint and a debug APK, using the runner's Android SDK, with Robolectric's Android jars cached. Every Gradle job now configures the Android plugin, the Docker one included. Done: all suites are green on the push run; pull requests run the same workflow.
   - *Depends:* 0.3. *Done when:* a pull request shows all three suites green. `PF` · Agent
 - [x] **0.5 Shared test data.** **[v1.2]** Done 2026-12-15. Everything is in `testdata/` (see its README): the RayNeo IMU and INFO frames (`rayneo/*.hex`), desktop config files (`config/`), the golden recording and filter outputs (`recordings/`, `golden/`) and a cross-language ADIM fixture. Both the Python and the Kotlin tests read them.
   - Move the captured RayNeo frames (IMU and INFO) from `tests/test_core.py` into `testdata/` files.
@@ -392,6 +411,7 @@ Milestones M4 and M5. Exit: rungs C-3, C-4 and C-5 pass in the emulator.
 
 - [ ] **5.1 App structure and spike S10.**
   - Activity, foreground service, and `Presentation` on the emulator's secondary display (display discovery and mode listing).
+  - **[v1.10]** The `app` module exists (0.3): a placeholder Activity, no backups, minSdk 29. The Presentation, the foreground service and the display discovery still wait on an emulator (0.6, Q-8).
   - *Refs:* R§6, R§24.2, S10. *Depends:* 0.3, 0.6. *Done when:* a solid colour shows on the secondary display from a `Presentation`. `PF` · Agent
 - [ ] **5.2 GLES 3 renderer.**
   - Port the screen shader (adaptive supersampling, sharpening, curvature), meshes from 1.10, the stereo path and the HUD.
@@ -659,7 +679,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 | XR-2 | The emulator hides real GPU or pacing problems | C-6/C-7 regressions vs emulator | P7: measure only on the real path (7.3) | Agent | Open |
 | XR-3 | Scope creep from phases 9–13 before C-8 | work started past phase 8 before C-8 passes | gate: C-8 before phases 9–13 except 9.2 and 9.3 in the emulator | Agent + User | Open |
 | XR-4 | Shared core drifts from desktop behaviour | MT-5 or MT-17 regressions | golden tests (1.8) in CI (0.4) | Agent | Open |
-| XR-5 | CI cost on a private repo | Actions minutes warnings | 0.4 keeps Docker jobs on demand | User | Open |
+| XR-5 | CI cost on a private repo | Actions minutes warnings | 0.4 keeps Docker jobs on demand **[v1.10]** (the Docker job runs on every push today; Robolectric's Android jars are cached) | User | Open |
 
 ## 17. Collaborator Queue
 
@@ -681,6 +701,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-15 | 1.10 | Done: 0.3 and 0.4. The core builds for Android (AGP 9.5.3 KMP library plugin, minSdk 29, compileSdk 37) with shared Java code in `javaMain`; Gradle 9.9.4, Kotlin 2.5.0. Added `AndroidJpegDecoder` and a placeholder `app`. Under Robolectric, recorded sessions replay identically with Android's JPEG decoder, and the TLS tests pass with Conscrypt. Lint covers the core's Android code and refuses calls above minSdk. Findings: three JDK 9 APIs missing on Android in the TLS code; Robolectric's Conscrypt breaks the JDK's TLS. Tests: 102 JVM, 50 Android host, 1 app. |
 | 2026-12-15 | 1.9 | Done: 3.6 (XCursor, Cursor With Alpha, QEMU extended key events with an evdev-to-XT table checked against TigerVNC) and 3.8 (extended clipboard, UTF-8 both ways on Xvnc). Findings: TigerVNC uses scancodes only with RawKeyboard=1; libvncserver advertises the extended clipboard that x11vnc cannot use (the client sends Latin-1 first to such servers); x0vncserver 1.12 has no clipboard. Corrected: x0vncserver sends cursor shapes once the cursor changes. `android/core` has 102 tests. |
 | 2026-12-15 | 1.8 | 3.9: VeNCrypt half done (X509 subtypes, pinning, CA plus host-name checks, `requireEncryption`), tested against all three Docker servers over TLS 1.3; ARD still waits on Q-5. Findings: no anonymous TLS on the JVM or Android; x11vnc needs RSA and sets up one TLS connection at a time. Fix: the handshake closes the connection on failure. Explained the v1.7 x11vnc CI failure (xterm's text cursor). `android/core` has 91 tests. |
 | 2026-12-15 | 1.7 | Done: 3.12 (9 recorded sessions replayed in CI with no server). 3.11 started: mutation fuzzer on every build, 3×10⁵ runs clean, harness proven on a planted bug; Jazzer for MT-9 still to do. Hardening: per-client framebuffer cap (default three 4K screens), JPEG header checked before decoding. Finding: SetDesktopSize answers need an outstanding update request. `android/core` has 82 tests. |
