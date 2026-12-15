@@ -1,9 +1,9 @@
 # ArcDesk for Android: Execution Plan
 
-Index Version: 1.8
+Index Version: 1.9
 Created: 2026-12-15
 Companion index: `Plans/arcdesk-android-implementation-v1.4.md` **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
-Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9).
+Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9). **[v1.9]** Every pseudo-encoding and input path in the plan is done and exercised against real servers (3.6, 3.8 done), including Unicode clipboard and keyboard scancodes.
 
 ---
 
@@ -113,7 +113,7 @@ As of 2026-12-15:
   - Zlib is now verified against a real server (x11vnc) and CopyRect too (Xvnc moving a window). TRLE is still checked only by unit round trips: no open-source server in the matrix sends it.
   - Finding (corrects v1.4): TigerVNC samples the cursor position once per pass of its event loop and switches to a client-drawn cursor only when the cursor moves. If the remote cursor already sits where the client points (for example, left there by an earlier session), a single pointer event changes nothing, and the cursor stays drawn into the image. `RfbClient.placePointer(x, y)` moves one pixel aside at once and onto the target after the next update. Use it at connect (5.6).
   - Finding: x0vncserver 1.12 does not add Shift for typed capitals and symbols, and drops the following characters. `typeText` therefore sends Shift_L around characters that need it on a US keyboard by default (`shiftHint`); Xvnc and x11vnc accept text both ways. A host setting to turn the hint off may be needed for non-US server layouts (8.6).
-  - Finding: x11vnc passes X buttons 1 to 5 only, so there is no horizontal wheel through it. x0vncserver sends an empty cursor shape, so the app must draw its own default pointer when a server gives none (5.6).
+  - Finding: x11vnc passes X buttons 1 to 5 only, so there is no horizontal wheel through it. ~~x0vncserver sends an empty cursor shape~~ **[v1.9]** (corrected: x0vncserver sends an empty shape until the cursor changes while the client is connected, then real shapes), so the app must draw its own default pointer when a server gives none (5.6).
   - Finding: Debian's `x0vncserver` wrapper forces `-localhost=1` and its own password file; remote clients are dropped right after connecting. Start `X0tigervnc` directly. Worth a troubleshooting line in the user docs (8.6).
   - New: `Keysym` maps Android key codes (checked against the SDK's `android.jar`) and text to X11 keysyms; `RfbClient.scroll`, `typeText` and `placePointer`.
   - `android/core` now has 71 tests (5 need the Docker servers and are skipped otherwise).
@@ -145,6 +145,17 @@ As of 2026-12-15:
   - Note: client writes now go through a lock (`SendLock`, an expect/actual class), because the reader thread answers fences while the input thread sends events. The Android target (0.3) needs its own `actual`.
   - Explanation of the v1.7 CI failure (x11vnc, lossless Tight differing from ZRLE in 180 pixels): the 9×20 area is xterm's text cursor. It turns from filled to hollow when the pointer leaves the window, and the previous test leaves the pointer there. The encoding comparison now reconnects once when two connections differ; a decoding error would differ both times.
   - `android/core` now has 91 tests.
+- **[v1.9]** As of 2026-12-15 (`/loop`, seventh round):
+  - Encoding numbers checked against rfbproto's table: XCursor -240, QEMU extended key events -258, Cursor With Alpha -314, extended clipboard 0xC0A1E5CE.
+  - Cursors (3.6): XCursor and Cursor With Alpha (Raw RGBA with pre-multiplied alpha, returned with straight alpha) join Cursor. Offered one at a time, all three give identical shapes on Xvnc and x0vncserver; x11vnc does Cursor and XCursor. TigerVNC servers choose Cursor With Alpha when offered, which keeps anti-aliased cursors smooth on the glasses.
+  - Scancodes (3.6): `keyScancode` sends QEMU extended key events once the server confirms them; otherwise, or for an unknown scancode, a plain key event. `XtScancode` maps Linux evdev codes, which Android reports for hardware keyboards (`KeyEvent.getScanCode()`), to XT scancodes. All 138 entries arrive as the same keys on Xvnc and x0vncserver: a key's X keycode is its evdev code + 8, which checks the table against TigerVNC's own. x11vnc does not offer them.
+  - Finding: TigerVNC servers ignore the scancode unless started with `RawKeyboard=1`; by default they use only the keysym. The app must always send the right keysym with the scancode (5.8): scancodes help with servers that use them (QEMU, TigerVNC with RawKeyboard), and keysyms keep everything else working. The phone's soft keyboard has no scancodes and uses keysyms.
+  - Extended clipboard (3.8): capabilities exchanged; the server's notify is answered with a request and its provide becomes the text; the server's request and peek are answered. On the wire the text is UTF-8 with CR LF and a NUL; in the API it is a plain string with LF. Each provide is its own zlib stream; the client writes stored blocks, so no compressor is needed on any platform, and Xvnc accepts them. Decompressed size is capped (16 MiB). On Xvnc, emoji and CJK text go both ways intact.
+  - Finding: libvncserver advertises the extended clipboard from the library (without notify, 1 MiB unsolicited) even when the application only takes Latin-1, as x11vnc 0.9.16 does, and drops the UTF-8. To servers whose capabilities lack notify, the client sends the legacy Latin-1 text first, then the UTF-8, so a server that understands both ends with the UTF-8. Against x11vnc the Latin-1 text reaches `CUT_BUFFER0` exactly. x11vnc served neither PRIMARY nor CLIPBOARD to `xclip` from client text and sent no X selection changes back, so its clipboard is one-way at best.
+  - Finding: x0vncserver 1.12 advertises the extended clipboard but has no clipboard at all (TigerVNC added it to x0vncserver later).
+  - Correction (struck through in 3.6 and the v1.5 snapshot): x0vncserver sends real cursor shapes once the cursor changes while the client is connected.
+  - Test-harness lessons: a scancode test that presses Caps Lock once leaves it on for the next test (lock keys are now pressed twice). The JUnit XML splits its output around characters outside the Basic Multilingual Plane (emoji), so it is read with an XML parser.
+  - Tests: `android/core` has 102 tests; each Docker server passes 11 integration tests; the fuzzer has 20 seeds (one for these extensions) and 100,000 runs found nothing.
 
 ## Index Cross-Reference
 
@@ -299,19 +310,19 @@ Milestone M2. The RFB client lives in `core` (JVM-testable). Exit: rungs C-1 and
 - [x] **3.5 Tight encoding with JPEG.** **[v1.6]** Done 2026-12-15: `TightDecoder` with `JpegDecoder` (`ImageIoJpegDecoder` on the JVM); verified against Xvnc, x0vncserver and x11vnc (lossless methods exact; JPEG close to the server's screenshot). The Android `BitmapFactory` decoder is part of 5.6.
   - Hide the JPEG decoder behind an interface: ImageIO on the JVM, `BitmapFactory` on Android.
   - *Refs:* VNC-11. *Depends:* 3.4. *Done when:* Tight sessions decode correctly from Xvnc. `PF` · Agent
-- [ ] **3.6 Pseudo-encodings.**
+- [x] **3.6 Pseudo-encodings.** **[v1.9]** Done 2026-12-15 (see the v1.9 snapshot).
   - Cursor and XCursor; DesktopSize and ExtendedDesktopSize; LastRect; ContinuousUpdates and Fence; compression and quality levels; QEMU extended keys.
   - Verify each encoding number against rfbproto.
   - *Refs:* VNC-20 to VNC-25. *Depends:* 3.4. *Done when:* each is negotiated and exercised against a server that supports it. `PF` · Agent
   - **[v1.4]** Done and exercised against Xvnc: Cursor (-239), ExtendedDesktopSize (-308, including SetDesktopSize status), LastRect (-224). Done, unit-tested only: DesktopSize (-223), DesktopName (-307). Server Fence and EndOfContinuousUpdates messages are parsed, but the client does not yet enable ContinuousUpdates or answer fences. Still to do: XCursor, ContinuousUpdates/Fence, compression and quality levels, QEMU extended keys.
-  - **[v1.5]** Cursor also exercised against x11vnc (18×18 shape). x0vncserver sends an empty shape.
+  - **[v1.5]** Cursor also exercised against x11vnc (18×18 shape). ~~x0vncserver sends an empty shape.~~ **[v1.9]** x0vncserver sends an empty shape until the cursor changes during the connection.
   - **[v1.6]** Done and exercised against Xvnc and x0vncserver: ContinuousUpdates (-313; enabled, unrequested updates, disabled with EndOfContinuousUpdates) and Fence (-312; requests answered, client pings echoed). Compression levels (-256 to -247) and JPEG quality levels (-32 to -23) are offered and accepted by all three servers. Still to do: XCursor (-240) and QEMU extended keys (-258).
 - [x] **3.7 Multi-screen modes A and C.** **[v1.4]** Done 2026-12-15 on the JVM: the screen list from ExtendedDesktopSize is kept in `Framebuffer.screens`; `setDesktopSize` asks for a layout; against Xvnc a 3×1920×1080 request returns three screens at x = 0, 1920, 3840 with status OK, and `vncShot` writes one crop per screen (rung C-2). Placing the crops as surfaces is 5.6.
   - Split the ExtendedDesktopSize screen list into surface crops.
   - SetDesktopSize layout requests: for example, the `triple` preset asks for three 1920×1080 screens.
   - Default placement comes from the remote layout.
   - *Refs:* R§8.4. *Depends:* 3.6. *Done when:* rung C-2 passes against Xvnc. `PF` · Agent
-- [ ] **3.8 Input encoding.**
+- [x] **3.8 Input encoding.** **[v1.9]** Done 2026-12-15: the extended clipboard was the last part (see the v1.9 snapshot).
   - Pointer events with button masks, and scrolling as buttons 4 to 7.
   - A keysym mapping table from Android key codes, testable on the JVM.
   - Clipboard via legacy cut text and the extended clipboard (VNC-26, verify its number).
@@ -670,6 +681,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-15 | 1.9 | Done: 3.6 (XCursor, Cursor With Alpha, QEMU extended key events with an evdev-to-XT table checked against TigerVNC) and 3.8 (extended clipboard, UTF-8 both ways on Xvnc). Findings: TigerVNC uses scancodes only with RawKeyboard=1; libvncserver advertises the extended clipboard that x11vnc cannot use (the client sends Latin-1 first to such servers); x0vncserver 1.12 has no clipboard. Corrected: x0vncserver sends cursor shapes once the cursor changes. `android/core` has 102 tests. |
 | 2026-12-15 | 1.8 | 3.9: VeNCrypt half done (X509 subtypes, pinning, CA plus host-name checks, `requireEncryption`), tested against all three Docker servers over TLS 1.3; ARD still waits on Q-5. Findings: no anonymous TLS on the JVM or Android; x11vnc needs RSA and sets up one TLS connection at a time. Fix: the handshake closes the connection on failure. Explained the v1.7 x11vnc CI failure (xterm's text cursor). `android/core` has 91 tests. |
 | 2026-12-15 | 1.7 | Done: 3.12 (9 recorded sessions replayed in CI with no server). 3.11 started: mutation fuzzer on every build, 3×10⁵ runs clean, harness proven on a planted bug; Jazzer for MT-9 still to do. Hardening: per-client framebuffer cap (default three 4K screens), JPEG header checked before decoding. Finding: SetDesktopSize answers need an outstanding update request. `android/core` has 82 tests. |
 | 2026-12-15 | 1.6 | Done: 3.5 (Tight with JPEG; every Tight method; verified on all three servers). 3.6 now has ContinuousUpdates, Fence, compression and quality levels, all exercised; XCursor and QEMU keys remain. Building blocks for 3.10 noted. Findings: TigerVNC's lossless refresh muddies JPEG bandwidth comparisons; x11vnc uses JPEG for text and has no continuous updates; x11vnc can hold back pointer moves while the client is not reading. `android/core` has 78 tests. |
