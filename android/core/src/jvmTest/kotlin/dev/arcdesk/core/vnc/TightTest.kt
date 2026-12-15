@@ -15,7 +15,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 /** A test-side Tight encoder, written from the spec independently of the decoder. */
-private class TightEnc(private val rnd: Random) {
+internal class TightEnc(private val rnd: Random) {
     private val streams = arrayOfNulls<Deflater>(4)
     val used = mutableMapOf<String, Int>()
     private fun use(k: String) { used[k] = (used[k] ?: 0) + 1 }

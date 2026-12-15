@@ -2,7 +2,11 @@
 # Run the VNC client integration tests against real VNC servers in Docker (execution plan 3.1, 3.8;
 # rungs C-1 and C-2). Used by CI and locally:
 #   android/testinfra/vnc/run-integration.sh [xvnc] [x11vnc] [x0vncserver]     (default: all three)
+# With --capture first, it records sessions into testdata/rfb instead (execution plan 3.12).
 set -euo pipefail
+tests='dev.arcdesk.core.vnc.VncServerIntegrationTest'
+capture_dir=""
+if [[ "${1:-}" == "--capture" ]]; then shift; tests='dev.arcdesk.core.vnc.RfbFixtureCapture'; capture_dir="$(cd "$(dirname "$0")/../../.." && pwd)/testdata/rfb"; fi
 here="$(cd "$(dirname "$0")" && pwd)"
 android="$(cd "$here/../.." && pwd)"
 port="${VNC_PORT:-5911}"
@@ -25,10 +29,11 @@ for server in "${servers[@]}"; do
   version="$(docker exec "$name" sh -c "case $server in xvnc) Xvnc -version 2>&1 | grep -m1 -i tigervnc;; x0vncserver) x0vncserver -version 2>&1 | grep -m1 -i tigervnc;; x11vnc) x11vnc -version 2>/dev/null | head -1;; esac")"
   status=0
   (cd "$android" && ARCDESK_VNC_SERVER="127.0.0.1:$port" ARCDESK_VNC_KIND="$server" ARCDESK_VNC_EXEC="docker exec $name" VNC_PASSWORD=arcdesk1 \
-     ./gradlew :core:jvmTest --tests 'dev.arcdesk.core.vnc.VncServerIntegrationTest' --rerun --console=plain -q) || status=$?
+     ARCDESK_VNC_VERSION="$version" ARCDESK_RFB_CAPTURE_DIR="$capture_dir" \
+     ./gradlew :core:jvmTest --tests "$tests" --rerun --console=plain -q) || status=$?
   # keep each server's results: the next run overwrites Gradle's
   mkdir -p "$android/build/vnc-it"
-  cp "$android/core/build/test-results/jvmTest/TEST-dev.arcdesk.core.vnc.VncServerIntegrationTest.xml" "$android/build/vnc-it/$server.xml" 2>/dev/null || true
+  cp "$android/core/build/test-results/jvmTest/TEST-$tests.xml" "$android/build/vnc-it/$server.xml" 2>/dev/null || true
   if [[ $status -ne 0 ]]; then
     echo "VNC integration tests FAILED against $server: $version (results in android/build/vnc-it/$server.xml)" >&2
     docker logs "$name" 2>&1 | tail -20 >&2

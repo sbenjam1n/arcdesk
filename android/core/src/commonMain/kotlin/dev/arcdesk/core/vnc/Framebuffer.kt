@@ -24,7 +24,7 @@ data class RemoteScreen(val id: Long, val x: Int, val y: Int, val w: Int, val h:
 /** Remote cursor shape: ARGB pixels (alpha from the mask) and the hotspot. */
 class CursorShape(val w: Int, val h: Int, val hotX: Int, val hotY: Int, val argb: IntArray)
 
-class Framebuffer(width: Int, height: Int) {
+class Framebuffer(width: Int, height: Int, private val maxPixels: Long = RfbLimits.MAX_PIXELS) {
     var width = width
         private set
     var height = height
@@ -94,7 +94,7 @@ class Framebuffer(width: Int, height: Int) {
     fun pixel(x: Int, y: Int) = pixels[y * width + x]
 
     private fun checkedArea(w: Int, h: Int): Int {
-        if (w < 0 || h < 0 || w > RfbLimits.MAX_DIMENSION || h > RfbLimits.MAX_DIMENSION || w.toLong() * h > RfbLimits.MAX_PIXELS)
+        if (w < 0 || h < 0 || w > RfbLimits.MAX_DIMENSION || h > RfbLimits.MAX_DIMENSION || w.toLong() * h > maxPixels)
             throw RfbException("framebuffer size ${w}x$h is out of range")
         return w * h
     }

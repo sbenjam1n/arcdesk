@@ -45,6 +45,8 @@ class RfbClient(
     compressLevel: Int? = null,
     /** Offer ContinuousUpdates and Fence (index VNC-24); fences are then answered automatically. */
     private val offerContinuousUpdates: Boolean = true,
+    /** Largest framebuffer accepted from the server (it is untrusted); see [RfbLimits.MAX_PIXELS]. */
+    private val maxPixels: Long = RfbLimits.MAX_PIXELS,
 ) {
     private val r = RfbReader(transport)
 
@@ -75,6 +77,9 @@ class RfbClient(
     var lastResizeStatus: DesktopSizeStatus? = null
         private set
     var updates = 0L
+        private set
+    /** Server messages read so far (after the handshake). */
+    var messages = 0L
         private set
     /** How many rectangles arrived in each encoding (diagnostics, adaptive quality). */
     val encodingsSeen = mutableMapOf<Int, Long>()
@@ -114,7 +119,7 @@ class RfbClient(
         val h = r.u16()
         serverPixelFormat = PixelFormat.read(r)
         desktopName = r.string(latin1 = false)
-        fb = Framebuffer(w, h)
+        fb = Framebuffer(w, h, maxPixels)
         setPixelFormat(PixelFormat.ARGB32)
         setEncodings(encodingList())
     }
@@ -318,7 +323,9 @@ class RfbClient(
     // ------------------------------------------------------------------ server messages
 
     /** Read and apply one server message. Blocks until it has arrived. */
-    fun readMessage(): ServerEvent = when (val type = r.u8()) {
+    fun readMessage(): ServerEvent = readMessageInner().also { messages++ }
+
+    private fun readMessageInner(): ServerEvent = when (val type = r.u8()) {
         0 -> framebufferUpdate()
         1 -> { r.skip(1); r.u16(); val n = r.u16(); r.skip(n * 6); ServerEvent.ColourMap }
         2 -> ServerEvent.Bell

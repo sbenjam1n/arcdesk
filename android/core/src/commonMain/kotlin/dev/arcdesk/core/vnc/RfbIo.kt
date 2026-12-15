@@ -16,7 +16,8 @@ class RfbException(message: String) : Exception(message)
 /** Hard limits on server-controlled sizes. */
 object RfbLimits {
     const val MAX_DIMENSION = 16384
-    const val MAX_PIXELS = 8192 * 8192
+    /** Default framebuffer cap: three 4K monitors (about 100 MB of ARGB). Per client: [RfbClient] maxPixels. */
+    const val MAX_PIXELS = 3L * 3840 * 2160
     const val MAX_STRING = 1 shl 16           // desktop names, failure reasons
     const val MAX_CUT_TEXT = 16 shl 20         // clipboard
     const val MAX_COMPRESSED = 64 shl 20       // one zlib/ZRLE/Tight payload

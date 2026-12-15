@@ -49,7 +49,7 @@ class Srv {
     fun toByteArray(): ByteArray = out.toByteArray()
 }
 
-private fun Srv.handshake38None(w: Int = 64, h: Int = 48) =
+internal fun Srv.handshake38None(w: Int = 64, h: Int = 48) =
     bytes("RFB 003.008\n".toByteArray()).u8(1).u8(SecurityType.NONE).s32(0).serverInit(w, h)
 
 private fun connected(srv: Srv): Pair<RfbClient, ScriptedTransport> {
@@ -60,7 +60,7 @@ private fun connected(srv: Srv): Pair<RfbClient, ScriptedTransport> {
 }
 
 /** Random image with few colours, so palettes and runs get exercised. */
-private fun image(w: Int, h: Int, rnd: Random, colours: Int = 6): IntArray {
+internal fun image(w: Int, h: Int, rnd: Random, colours: Int = 6): IntArray {
     val pal = IntArray(colours) { 0xFF000000.toInt() or rnd.nextInt(0x1000000) }
     val img = IntArray(w * h)
     var i = 0
@@ -73,7 +73,7 @@ private fun image(w: Int, h: Int, rnd: Random, colours: Int = 6): IntArray {
 }
 
 /** Test-side encoders (independent of the decoders under test). */
-private object Enc {
+internal object Enc {
     fun raw(s: Srv, img: IntArray, iw: Int, r: Rect) {
         for (y in r.y until r.bottom) for (x in r.x until r.right) s.pixel4(img[y * iw + x])
     }
@@ -160,7 +160,7 @@ private object Enc {
 }
 
 /** A persistent deflate stream, flushed per rectangle like a real server. */
-private class Deflate {
+internal class Deflate {
     val d = Deflater()
     fun chunk(data: ByteArray): ByteArray {
         d.setInput(data)

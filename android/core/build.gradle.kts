@@ -35,3 +35,6 @@ tasks.register<JavaExec>("vncShot") {
     mainClass.set("dev.arcdesk.core.vnc.VncShotKt")
     args((providers.gradleProperty("args").orNull ?: "").split(" ").filter { it.isNotBlank() })
 }
+
+// Full stack traces for repeated exceptions, so fuzzing failures always name the line (3.11).
+tasks.withType<Test>().configureEach { jvmArgs("-XX:-OmitStackTraceInFastThrow") }
