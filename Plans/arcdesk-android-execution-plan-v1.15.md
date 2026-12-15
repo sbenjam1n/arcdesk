@@ -1,9 +1,9 @@
 # ArcDesk for Android: Execution Plan
 
-Index Version: 1.14
+Index Version: 1.15
 Created: 2026-12-15
-Companion index: ~~`Plans/arcdesk-android-implementation-v1.4.md`~~ ~~**[v1.12]** `Plans/arcdesk-android-implementation-v1.5.md` (D4 decided)~~ ~~**[v1.13]** `Plans/arcdesk-android-implementation-v1.6.md` (SSH notes; post-quantum correction)~~ **[v1.14]** `Plans/arcdesk-android-implementation-v1.7.md` (SSH-02 built) **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
-Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9). **[v1.9]** Every pseudo-encoding and input path in the plan is done and exercised against real servers (3.6, 3.8 done), including Unicode clipboard and keyboard scancodes. **[v1.10]** Phase 0 is done: the core builds for Android too, a placeholder app builds an APK, and CI runs the Android host tests (Robolectric) and lint. **[v1.11]** Adaptive quality works on a link shaped in Docker (3.10 done): lossless on an open link, JPEG within 2.3 s at 3 Mbit/s, lossless again when the link recovers. **[v1.12]** Phase 4 has started: D4 is decided (sshj with BouncyCastle) after a spike against an SSH test container that CI now runs. **[v1.13]** The SSH service is in the core (4.3, 4.4, 4.5, 4.8 done): one connection per host with reconnects, host-key checks, key generation and import, and VNC over SSH, tested in-process on the JVM and Android and against OpenSSH in CI. **[v1.14]** The terminal emulator is done (4.6): replayed recordings of bash, vim, htop, tmux and vttest match tmux cell by cell.
+Companion index: ~~`Plans/arcdesk-android-implementation-v1.4.md`~~ ~~**[v1.12]** `Plans/arcdesk-android-implementation-v1.5.md` (D4 decided)~~ ~~**[v1.13]** `Plans/arcdesk-android-implementation-v1.6.md` (SSH notes; post-quantum correction)~~ ~~**[v1.14]** `Plans/arcdesk-android-implementation-v1.7.md` (SSH-02 built)~~ **[v1.15]** `Plans/arcdesk-android-implementation-v1.8.md` (SSH-03, SSH-04 layout and themes) **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
+Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9). **[v1.9]** Every pseudo-encoding and input path in the plan is done and exercised against real servers (3.6, 3.8 done), including Unicode clipboard and keyboard scancodes. **[v1.10]** Phase 0 is done: the core builds for Android too, a placeholder app builds an APK, and CI runs the Android host tests (Robolectric) and lint. **[v1.11]** Adaptive quality works on a link shaped in Docker (3.10 done): lossless on an open link, JPEG within 2.3 s at 3 Mbit/s, lossless again when the link recovers. **[v1.12]** Phase 4 has started: D4 is decided (sshj with BouncyCastle) after a spike against an SSH test container that CI now runs. **[v1.13]** The SSH service is in the core (4.3, 4.4, 4.5, 4.8 done): one connection per host with reconnects, host-key checks, key generation and import, and VNC over SSH, tested in-process on the JVM and Android and against OpenSSH in CI. **[v1.14]** The terminal emulator is done (4.6): replayed recordings of bash, vim, htop, tmux and vttest match tmux cell by cell. **[v1.15]** Terminal text layout is done (4.7), which completes phase 4 (SSH and terminal core); the Keystore-backed key storage and the screens that use all this come with the app (phase 5).
 
 ---
 
@@ -251,6 +251,30 @@ As of 2026-12-15:
     - It keeps DEC line drawing as ASCII letters with a charset flag.
   - Docker Desktop stopped answering (API errors, hung commands) at the start of the round. `docker desktop stop --force` and `start` brought it back; nothing was lost.
 
+- **[v1.15]** As of 2026-12-15 (`/loop`, thirteenth round):
+  - CI for v1.14 was green on all three jobs, the terminal recordings replaying on GitHub on both targets.
+  - Done: 4.7, terminal text layout (`dev.arcdesk.core.term`, shared). How 5.7 will draw a terminal: into a texture that is mapped onto the floating screen like a VNC framebuffer, so text gets the same curved mesh and sharpening.
+    - `TermSizing`: the texture gets the glasses' 48 px/deg across the screen's angular width, times 1.5 so text stays sharp as it is resampled while the head moves, capped at 4096 px.
+      - By line height: 0.45° by default, about 21 glasses pixels. The default screen (1 m at 1.6 m) gets 147×43 cells of 17×32 texture pixels.
+      - By columns: 80 columns on the same screen gives 31×61-pixel cells and 23 rows.
+      - `screenFor` sizes a screen for an exact grid. Lines under 14 glasses pixels (about 0.3°) are flagged as unreadable.
+    - `TermLayout`: backgrounds merged into runs, glyphs keyed by code point (or cluster) and style, underline styles, strikeout, overline, and block, bar, underline and hollow (unfocused) cursors. It also handles blink phases, scrollback view and redrawing only some rows.
+      - Box-drawing lines (light, heavy, dashed) and block elements are drawn as rectangles that fill the cell, so tmux and htop borders join exactly. Double lines, arcs and diagonals are left to the font.
+    - `TerminalTheme` (SSH-04):
+      - See-through, the glasses' default: there is no background panel, and text below 30% luma is lifted so black text stays visible.
+      - Dark grey: an 85% panel.
+      - Opaque: for the phone.
+      - xterm's 256-colour cube. Bold-as-bright is optional.
+    - `GlyphAtlas`: shelves of cell-sized slots, single or double width, with a margin for overhang. The least recently drawn glyph is evicted, never one in the current frame. Sized for 1,024 narrow and 128 wide glyphs: 1024×2048 at the default size.
+  - Tests:
+    - A table of eight screen and font sizes, with expected values worked out separately.
+    - Screens sized for 80×24 up to 200×60 at three distances give exactly that grid, or more when the texture is capped.
+    - Themes, cursor shapes and blinking, wide characters and clusters, box-drawing joins (every junction is one connected shape), and the atlas's eviction rules.
+    - All 56 recorded checkpoints are laid out on four screens. The text read back from the glyph positions equals the screen, and every rectangle stays inside the texture.
+    - Totals: 192 JVM tests and 134 Android host tests.
+  - Phase 4 is complete: all eight tasks done.
+  - Next: 3.11 (Jazzer fuzzing), or the app phase once Q-8 (emulator) is answered; 5.7 draws this layout with GL.
+
 ## Index Cross-Reference
 
 | Index phase (R§20) | Plan phases |
@@ -478,7 +502,7 @@ Milestone M3. Exit: an interactive session works against Docker `sshd`; recorded
   - Integrate Termux `terminal-emulator` if 0.2 confirms Apache-2.0; otherwise write our own VT parser.
   - Conformance tests: a subset of vttest, and recorded `vim`/`tmux`/`htop` streams.
   - *Refs:* SSH-02, D5. *Depends:* 0.2. *Done when:* the recorded sessions produce the expected cell grids. `PF` · Agent
-- [ ] **4.7 Terminal text layout.**
+- [x] **4.7 Terminal text layout.** **[v1.15]** Done 2026-12-15: `TermSizing` (grid and font from the screen's angular size), `TermLayout` (backgrounds, glyphs, shapes, cursor), `TerminalTheme` (SSH-04) and `GlyphAtlas` (slot bookkeeping), in the shared core. Layout tests on eight screen sizes, and every recorded checkpoint laid out on four.
   - Turn the cell grid into glyph quads, with font sizing from angular size (R§8.5 maths).
   - Shared logic only; the GL renderer comes in 5.7.
   - *Refs:* SSH-03. *Depends:* 4.6, 1.10. *Done when:* layout tests pass for several sizes. `PF` · Agent
@@ -782,6 +806,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-15 | 1.15 | Done: 4.7 (terminal text layout: sizing from angular size at 1.5× 48 px/deg, layout into backgrounds, glyphs, shapes and cursor, box drawing as rectangles, see-through themes, shelf glyph atlas). Tests: eight screen sizes, exact grids from `screenFor`, all 56 recorded checkpoints laid out on four screens. Companion index v1.8. |
 | 2026-12-15 | 1.14 | Done: 4.6 (terminal emulator: own VT parser and screen model in the shared core, widths from glibc's wcwidth). Conformance: tmux recordings of bash, vim, htop, tmux and vttest (56 checkpoints) replayed on the JVM and Android; 52 match tmux cell by cell and 4 vttest screens follow xterm where tmux differs. Findings: three tmux 3.3a differences from xterm, two tmux bugs. Companion index v1.7. |
 | 2026-12-15 | 1.13 | Done: 4.3 (SSH connection and per-host service with reconnects), 4.4 (host keys: trust on first use, hard block on change), 4.5 (key generation and import behind a storage interface) and 4.8 (VNC over an SSH tunnel). In-process tests on the JVM and under Robolectric; integration tests against OpenSSH replace the spike in CI. 4.2 confirmed on GitHub. Correction: sshj with BouncyCastle has a post-quantum key exchange (`mlkem768x25519-sha256`, with OpenSSH 10); companion index v1.6, R12. Build: BouncyCastle licence file, a narrow lint suppression for its EST client, TrulyRandom off. |
 | 2026-12-15 | 1.12 | Done: 4.1 (D4 = sshj with BouncyCastle; companion index v1.5) and 4.2 (SSH test container in CI). Spike: sshj and MINA SSHD, with and without BouncyCastle, against OpenSSH 9.2 (12 checks, including VNC through a tunnel and keepalives against a frozen server). Android cost and missing classes measured with D8 and R8. Findings: MINA has no Ed25519 without BouncyCastle; MINA references JMX and JAAS, which Android lacks; only MINA offers a post-quantum key exchange; keepalives must be set before connecting. CI for v1.11 was green, and the integration script now prints the adaptive summary. |

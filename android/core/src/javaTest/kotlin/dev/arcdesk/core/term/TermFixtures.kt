@@ -165,6 +165,59 @@ abstract class TermFixtureReplay {
         if (failures.isNotEmpty()) fail("${failures.size} of $checkpoints checkpoints differ from tmux:\n" + failures.joinToString("\n"))
     }
 
+    /**
+     * Every checkpoint laid out on several screens (execution plan 4.7): every rectangle inside the
+     * texture, every glyph on a cell of the grid, and the text read back from the glyphs is the
+     * screen's, less what is drawn as shapes (box drawing, blocks) or hidden.
+     */
+    @Test fun layoutOfEveryCheckpoint() {
+        val grids = listOf(
+            TermSizing.byLineHeight(1.0, 1.6, 16.0 / 9), TermSizing.byColumns(1.0, 1.6, 16.0 / 9, 80),
+            TermSizing.byLineHeight(0.5, 2.0, 4.0 / 3, lineDeg = 0.3), TermSizing.byLineHeight(3.0, 1.0, 16.0 / 9),
+        )
+        val scratch = RectList()
+        var layouts = 0; var shapes = 0
+        for (f in TermFixtures.list()) {
+            val raw = TermFixtures.raw(f)
+            val t = Terminal(f.cols, f.rows)
+            var pos = 0
+            for (e in f.events) {
+                t.feed(raw, pos, e.offset - pos); pos = e.offset
+                e.resize?.let { t.resize(it[0], it[1]) }
+                val c = e.checkpoint ?: continue
+                for (g in grids) {
+                    val l = TermLayout(g).also { it.layout(t, TermView(focused = false)) }
+                    layouts++; shapes += l.shapes.size
+                    val where = "${f.name} / ${c.label} on ${g.cols}×${g.rows} cells of ${g.cellW}×${g.cellH}"
+                    for (list in listOf(l.backgrounds, l.shapes, l.overlay)) for (i in 0 until list.size) {
+                        kotlin.test.assertTrue(list.x[i] >= 0 && list.y[i] >= 0 && list.x[i] + list.w[i] <= g.textureW && list.y[i] + list.h[i] <= g.textureH, "$where: rectangle $i outside the texture")
+                    }
+                    val shown = Array(minOf(t.rows, g.rows)) { arrayOfNulls<String>(minOf(t.cols, g.cols)) }
+                    for (i in 0 until l.glyphs.size) {
+                        val dx = l.glyphs.x[i] - g.originX; val dy = l.glyphs.y[i] - g.originY
+                        kotlin.test.assertTrue(dx % g.cellW == 0 && dy % g.cellH == 0, "$where: glyph $i off the grid")
+                        kotlin.test.assertNull(shown[dy / g.cellH][dx / g.cellW], "$where: two glyphs in one cell")
+                        shown[dy / g.cellH][dx / g.cellW] = l.text(l.glyphs.key[i])
+                    }
+                    for (y in shown.indices) {
+                        val line = t.line(y)
+                        val want = StringBuilder(); val got = StringBuilder()
+                        for (x in shown[y].indices) {
+                            val cp = line.cp[x]
+                            if (cp == TermLine.WIDE_TAIL) continue
+                            val drawnAsShape = line.marks(x) == null && BoxDrawing.draw(cp, 0, 0, g.cellW, g.cellH, 1, -1, scratch.also { it.clear() })
+                            val blank = cp <= 0 || line.attr[x] and Attr.HIDDEN != 0L || drawnAsShape
+                            want.append(if (blank) " " else TermLine.codePointToString(cp) + (line.marks(x) ?: ""))
+                            got.append(shown[y][x] ?: " ")
+                        }
+                        kotlin.test.assertEquals(want.toString().trimEnd(), got.toString().trimEnd(), "$where: row $y")
+                    }
+                }
+            }
+        }
+        println("laid out $layouts screens on ${grids.size} grids; $shapes shapes")
+    }
+
     /** SSH delivers the stream in pieces of any size: splitting it anywhere must give the same screens. */
     @Test fun recordingsSplitAnywhereGiveTheSameScreens() {
         val random = kotlin.random.Random(7)

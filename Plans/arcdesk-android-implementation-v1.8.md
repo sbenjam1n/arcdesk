@@ -1,6 +1,6 @@
 # ArcDesk for Android: Implementation Index
 
-Index Version: 1.7
+Index Version: 1.8
 Created: 2026-12-14
 Updated: 2026-12-15
 Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest.
@@ -453,8 +453,8 @@ Idea: run `arcdesk host` on the computer. It reuses desktop ArcDesk's virtual-di
 |---|---|
 | SSH-01 | SSH library: sshj or Apache MINA SSHD, both Apache-2.0 (decision D4) **[v1.5]** Decided: sshj with BouncyCastle (D4; spike in `android/spikes/ssh`) |
 | SSH-02 | Terminal emulator: ~~Termux `terminal-emulator` (Apache-2.0 per secondary sources, derived from Android Terminal Emulator [VERIFY its LICENSE.md]); or~~ our own VT parser **[v1.4]** (Kotlin, in the shared core, tested on the JVM against recorded `vttest`/application output; may borrow from jackpal's Apache-2.0 Terminal Emulator for Android with attribution, never from Termux); xterm.js (MIT) in an offscreen WebView as a fallback (decision D5). **[v1.7]** Built (execution plan 4.6): `dev.arcdesk.core.term` in the shared core, no borrowed code. Character widths come from glibc's `wcwidth`, as the programs on the server use. Checked against tmux recordings of bash, vim, htop, tmux and vttest (`testdata/term`); where tmux and xterm differ, it follows xterm |
-| SSH-03 | GPU text rendering: a glyph atlas with monospaced fonts, sized to the screen's angular size (section 8.5 maths) for crisp text |
-| SSH-04 | See-through-aware themes: black is transparent on the glasses. Offer a dark-grey background or an opacity setting |
+| SSH-03 | GPU text rendering: a glyph atlas with monospaced fonts, sized to the screen's angular size (section 8.5 maths) for crisp text. **[v1.8]** Layout built (execution plan 4.7), shared: the terminal is drawn into a texture mapped onto the screen like a VNC framebuffer, at 1.5× the glasses' 48 px/deg; a line is 0.45° (about 21 glasses pixels) by default, or the font fills a chosen number of columns. Box drawing and block characters are drawn as rectangles so borders join. The atlas is shelves of cell-sized slots with least-recently-drawn eviction; rasterizing and GL drawing are 5.7 |
+| SSH-04 | See-through-aware themes: black is transparent on the glasses. Offer a dark-grey background or an opacity setting. **[v1.8]** `TerminalTheme`: see-through (no background panel; text darker than 30% luma lifted so it stays visible), dark grey (85% panel) and opaque presets |
 | SSH-05 | Several sessions, each its own floating screen; tabs within a screen; tmux-friendly |
 | SSH-06 | Keys: generate Ed25519/ECDSA in the app, or import. Private keys are encrypted with an Android Keystore key; optional biometric unlock |
 | SSH-07 | Host keys: trust on first use with the fingerprint shown; a changed key is a hard block with an explanation |
@@ -697,7 +697,7 @@ All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
 ### Phase 3: SSH
 
 - [ ] SSH transport (D4), known hosts, Keystore keys (SSH-06, SSH-07). **[v1.6]** Transport, host-key checks and key generation and import are done in the core (execution plan 4.3 to 4.5); the Keystore-backed storage is 5.10.
-- [ ] Terminal emulator and GPU text (SSH-02, SSH-03, SSH-04). **[v1.7]** The emulator is done (execution plan 4.6); text layout (4.7) and the GL renderer (5.7) remain.
+- [ ] Terminal emulator and GPU text (SSH-02, SSH-03, SSH-04). **[v1.7]** The emulator is done (execution plan 4.6); text layout (4.7) and the GL renderer (5.7) remain. **[v1.8]** Text layout, themes and atlas bookkeeping are done (4.7); the GL renderer (5.7) remains.
 - [ ] Multiple sessions as screens, clipboard, scrollback (SSH-05, SSH-09).
 - [ ] Port forwarding and one-click VNC-over-SSH (SSH-08, section 12). **[v1.6]** The tunnel works in the core (execution plan 4.8); the one click is the app's.
 
@@ -1075,6 +1075,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-15 | 1.8 | SSH-03: text layout built (execution plan 4.7): texture at 1.5× 48 px/deg, 0.45° lines by default, box drawing as rectangles, shelf atlas. SSH-04: see-through, dark-grey and opaque themes. |
 | 2026-12-15 | 1.7 | SSH-02: the terminal emulator is built (execution plan 4.6), with character widths from glibc and recordings of real programs in tmux as its conformance test; it follows xterm where tmux differs. |
 | 2026-12-15 | 1.6 | Correction to v1.5: sshj with BouncyCastle does offer a post-quantum hybrid key exchange (`mlkem768x25519-sha256`, negotiated with OpenSSH 10.0); the spike's OpenSSH 9.2 lacked it (section 12, D4). Section 12 library notes on the SSH service built in execution plan 4.3 to 4.5 and 4.8: the provider replacement, host-key rules, retry rules, the key format. Section 18: `bcutil`, and Apache MINA SSHD as a test-only dependency. |
 | 2026-12-15 | 1.5 | D4 decided after the spike (execution plan 4.1): sshj with BouncyCastle (R§22, SSH-01). Library notes added to section 12: tunnels as channel streams, keepalive set before connecting, the BouncyCastle provider on Android, no post-quantum key exchange in sshj yet. BouncyCastle (MIT), asn-one (Apache-2.0) and the SLF4J API (MIT) added to section 18. |

@@ -2,14 +2,14 @@
 
 This directory holds the Android version of ArcDesk:
 
-- [Implementation index](../Plans/arcdesk-android-implementation-v1.7.md): the design.
-- [Execution plan](../Plans/arcdesk-android-execution-plan-v1.14.md): the tasks and their status.
+- [Implementation index](../Plans/arcdesk-android-implementation-v1.8.md): the design.
+- [Execution plan](../Plans/arcdesk-android-execution-plan-v1.15.md): the tasks and their status.
 
 ## Layout
 
 | Module | What | Status |
 |---|---|---|
-| `core` | Kotlin Multiplatform core with a JVM and an Android target. Contains the glasses protocols (RayNeo, XREAL), head-tracking fusion and pose, the [ADIM sample format](../docs/adim-format.md), config (the same JSON as desktop ArcDesk), screen geometry, multi-source fusion, the VNC (RFB) client in `dev.arcdesk.core.vnc`, the SSH service in `dev.arcdesk.core.ssh` (sshj with BouncyCastle: one connection per host with reconnects, host-key checks, key generation and import, shells and VNC tunnels), and the terminal emulator in `dev.arcdesk.core.term` (xterm-compatible, checked against recordings of vim, htop, tmux and vttest). The JVM and Android targets share the TLS, socket, zlib and SSH code (`javaMain`). Android decodes Tight JPEG with BitmapFactory. | Both targets build; 160 JVM tests, 102 Android host tests (Robolectric) |
+| `core` | Kotlin Multiplatform core with a JVM and an Android target. Contains the glasses protocols (RayNeo, XREAL), head-tracking fusion and pose, the [ADIM sample format](../docs/adim-format.md), config (the same JSON as desktop ArcDesk), screen geometry, multi-source fusion, the VNC (RFB) client in `dev.arcdesk.core.vnc`, the SSH service in `dev.arcdesk.core.ssh` (sshj with BouncyCastle: one connection per host with reconnects, host-key checks, key generation and import, shells and VNC tunnels), and the terminal in `dev.arcdesk.core.term` (an xterm-compatible emulator checked against recordings of vim, htop, tmux and vttest, and its text layout for the glasses: font sizing from the screen's angular size, see-through themes and a glyph atlas). The JVM and Android targets share the TLS, socket, zlib and SSH code (`javaMain`). Android decodes Tight JPEG with BitmapFactory. | Both targets build; 192 JVM tests, 134 Android host tests (Robolectric) |
 | `app` | the Android app (minSdk 29) | A placeholder Activity that links the core, so the APK, lint and CI cover the Android side. The real app is execution plan phase 5. |
 | `testinfra` | Docker VNC and SSH servers for the protocol tests | [`vnc/`](testinfra/vnc/README.md): TigerVNC Xvnc, x11vnc, x0vncserver; [`ssh/`](testinfra/ssh): OpenSSH with the VNC desktop behind it on localhost only (`run-ssh-tests.sh`); [`term/`](testinfra/term/README.md): recordings of real programs in tmux for the terminal emulator |
 | `spikes` | Throwaway comparisons that settle a decision, kept so they can be rerun | [`ssh/`](spikes/ssh/README.md): sshj against Apache MINA SSHD (D4: sshj with BouncyCastle) |
