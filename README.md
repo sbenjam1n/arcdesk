@@ -810,4 +810,4 @@ ArcDesk is not affiliated with RayNeo, TCL or XREAL. Product names are trademark
 
 ## License
 
-No license has been chosen yet. Until one is added, the code is not licensed for reuse.
+ArcDesk is released under the [MIT License](LICENSE).
