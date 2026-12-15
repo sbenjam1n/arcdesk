@@ -11,6 +11,7 @@ server="${SERVER:-xvnc}"
 # this link (3.10). Without NET_ADMIN this does nothing.
 ip link set dev eth0 mtu 1500 2>/dev/null || true
 geometry="${GEOMETRY:-1920x1080}"
+localhost="${VNC_LOCALHOST:-0}"   # 1: TigerVNC servers listen on localhost only (the SSH test image, 4.2)
 mkdir -p /root/.vnc
 auth_xvnc=(-SecurityTypes None); auth_x11vnc=(-nopw)
 if [[ "${SECURITY:-vncauth}" != "none" ]]; then
@@ -24,7 +25,7 @@ fi
 
 case "$server" in
   # RawKeyboard: use the scancodes of QEMU extended key events (off by default, when only keysyms count)
-  xvnc) Xvnc :1 -geometry "$geometry" -depth 24 -rfbport 5901 -AcceptSetDesktopSize=1 -AlwaysShared=1 -localhost=0 -RawKeyboard=1 "${auth_xvnc[@]}" & ;;
+  xvnc) Xvnc :1 -geometry "$geometry" -depth 24 -rfbport 5901 -AcceptSetDesktopSize=1 -AlwaysShared=1 -localhost="$localhost" -RawKeyboard=1 "${auth_xvnc[@]}" & ;;
   x11vnc|x0vncserver) Xvfb :1 -screen 0 "${geometry}x24" -nolisten tcp & ;;
   *) echo "unknown SERVER $server" >&2; exit 2 ;;
 esac
@@ -49,6 +50,6 @@ case "$server" in
                    -ssl /certs/combined.pem -vencrypt nodh:only -anontls never &
           fi ;;
   # Debian's x0vncserver wrapper forces -localhost=1 and its own password file; call the binary.
-  x0vncserver) X0tigervnc -display :1 -rfbport 5901 -AlwaysShared=1 -localhost=0 -RawKeyboard=1 "${auth_xvnc[@]}" & ;;
+  x0vncserver) X0tigervnc -display :1 -rfbport 5901 -AlwaysShared=1 -localhost="$localhost" -RawKeyboard=1 "${auth_xvnc[@]}" & ;;
 esac
 wait

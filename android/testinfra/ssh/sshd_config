@@ -1,0 +1,9 @@
+PasswordAuthentication yes
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+PermitRootLogin no
+AllowTcpForwarding local
+X11Forwarding no
+# drop a client that stops answering (the test for keepalives counts on the client keeping it alive)
+ClientAliveInterval 15
+ClientAliveCountMax 2

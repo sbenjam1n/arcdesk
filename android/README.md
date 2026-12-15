@@ -2,8 +2,8 @@
 
 This directory holds the Android version of ArcDesk:
 
-- [Implementation index](../Plans/arcdesk-android-implementation-v1.4.md): the design.
-- [Execution plan](../Plans/arcdesk-android-execution-plan-v1.11.md): the tasks and their status.
+- [Implementation index](../Plans/arcdesk-android-implementation-v1.5.md): the design.
+- [Execution plan](../Plans/arcdesk-android-execution-plan-v1.12.md): the tasks and their status.
 
 ## Layout
 
@@ -11,7 +11,8 @@ This directory holds the Android version of ArcDesk:
 |---|---|---|
 | `core` | Kotlin Multiplatform core with a JVM and an Android target. Contains the glasses protocols (RayNeo, XREAL), head-tracking fusion and pose, the [ADIM sample format](../docs/adim-format.md), config (the same JSON as desktop ArcDesk), screen geometry, multi-source fusion, and the VNC (RFB) client in `dev.arcdesk.core.vnc`. The JVM and Android targets share the TLS, socket and zlib code (`javaMain`). Android decodes Tight JPEG with BitmapFactory. | Both targets build; 113 JVM tests, 60 Android host tests (Robolectric) |
 | `app` | the Android app (minSdk 29) | A placeholder Activity that links the core, so the APK, lint and CI cover the Android side. The real app is execution plan phase 5. |
-| `testinfra` | Docker VNC and SSH servers for the protocol tests | [`vnc/`](testinfra/vnc/README.md): TigerVNC Xvnc, x11vnc, x0vncserver; SSH not started (phase 4) |
+| `testinfra` | Docker VNC and SSH servers for the protocol tests | [`vnc/`](testinfra/vnc/README.md): TigerVNC Xvnc, x11vnc, x0vncserver; [`ssh/`](testinfra/ssh): OpenSSH with the VNC desktop behind it on localhost only |
+| `spikes` | Throwaway comparisons that settle a decision, kept so they can be rerun | [`ssh/`](spikes/ssh/README.md): sshj against Apache MINA SSHD (D4: sshj with BouncyCastle) |
 
 ## Build and test
 

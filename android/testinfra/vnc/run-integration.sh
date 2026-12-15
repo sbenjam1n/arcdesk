@@ -58,6 +58,8 @@ for server in "${servers[@]}"; do
     exit $status
   fi
   echo "VNC integration tests passed against $server: $version"
+  # what the shaped-link test saw (or why it was skipped), so the CI log shows it
+  grep -A3 "adaptive quality" "$android/build/vnc-it/$server.xml" 2>/dev/null | sed 's/^/  /' || true
   docker rm -f "$name" >/dev/null 2>&1 || true
 done
 name=""

@@ -1,9 +1,9 @@
 # ArcDesk for Android: Execution Plan
 
-Index Version: 1.11
+Index Version: 1.12
 Created: 2026-12-15
-Companion index: `Plans/arcdesk-android-implementation-v1.4.md` **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
-Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9). **[v1.9]** Every pseudo-encoding and input path in the plan is done and exercised against real servers (3.6, 3.8 done), including Unicode clipboard and keyboard scancodes. **[v1.10]** Phase 0 is done: the core builds for Android too, a placeholder app builds an APK, and CI runs the Android host tests (Robolectric) and lint. **[v1.11]** Adaptive quality works on a link shaped in Docker (3.10 done): lossless on an open link, JPEG within 2.3 s at 3 Mbit/s, lossless again when the link recovers.
+Companion index: ~~`Plans/arcdesk-android-implementation-v1.4.md`~~ **[v1.12]** `Plans/arcdesk-android-implementation-v1.5.md` (D4 decided) **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
+Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9). **[v1.9]** Every pseudo-encoding and input path in the plan is done and exercised against real servers (3.6, 3.8 done), including Unicode clipboard and keyboard scancodes. **[v1.10]** Phase 0 is done: the core builds for Android too, a placeholder app builds an APK, and CI runs the Android host tests (Robolectric) and lint. **[v1.11]** Adaptive quality works on a link shaped in Docker (3.10 done): lossless on an open link, JPEG within 2.3 s at 3 Mbit/s, lossless again when the link recovers. **[v1.12]** Phase 4 has started: D4 is decided (sshj with BouncyCastle) after a spike against an SSH test container that CI now runs.
 
 ---
 
@@ -186,6 +186,28 @@ As of 2026-12-15:
   - Finding: Docker Desktop gives containers an MTU of 65535, and a `tc` token bucket then drops every packet (368 dropped, 342 bytes sent in a probe), because each is larger than its burst. `start.sh` now sets MTU 1500 when the container has `NET_ADMIN`. Turning segmentation offloads off did not help.
   - Caveat, not yet seen: a link with a token bucket larger than the updates (some ISPs and Wi-Fi rate limiters) lets small updates through at full speed. The estimate could then read high while JPEG updates are small, and the controller would climb until the lossless updates empty the bucket. The 4 s hold per level limits how often that can happen. Watch for it in the Wi-Fi measurements (7.8).
   - Tests: 113 JVM, 60 Android host (the controller and adapter tests run on both), 1 app. Each Docker server passes 12 integration tests (the adaptive one is skipped on x0vncserver, a polling server).
+- **[v1.12]** As of 2026-12-15 (`/loop`, tenth round):
+  - CI for v1.11 was green on all three jobs. Gradle runs quietly in CI, so the log did not show whether the shaped-link test ran or skipped. `run-integration.sh` now prints its summary for each server.
+  - Done: 4.1, and 4.2 (pending the first CI run of the new step). Results and the reasoning are in `android/spikes/ssh/README.md`, and the decision is in the companion index v1.5 (R§22 D4, SSH-01, R§12, R§18).
+  - SSH test container (`android/testinfra/ssh`): the VNC test image plus OpenSSH 9.2. It allows password and key login and local forwarding only, and Xvnc listens on localhost only. Client keys (Ed25519 plain and with a passphrase, ECDSA P-256, RSA 3072) are made per run.
+  - Spike (`android/spikes/ssh`, a standalone Gradle project): sshj 0.50.0 and Apache MINA SSHD 2.20.1, each on its own classpath, with and without BouncyCastle 1.87. Each ran 12 checks: host key checked and refused; password login and refusal; four key types; exec; PTY size and resize; two shells, an exec and a forward on one connection; a 1920×1080 Raw VNC frame through a direct-tcpip channel with ArcDesk's `RfbClient`; keepalives against a server frozen with `docker pause`.
+    - sshj: 12/12 with and without BouncyCastle. Without it, Ed25519 comes from the JDK's EdDSA.
+    - MINA: 12/12 with BouncyCastle. Without it, no Ed25519 at all, even on JDK 17.
+    - Tunnel throughput on loopback: 278–549 Mbit/s, ChaCha20-Poly1305 with BouncyCastle and AES-GCM without.
+    - Keepalives noticed the frozen server in 12 s with both.
+  - Android cost (D8 for minSdk 29, without Kotlin or the core): sshj 246 KB, MINA 611 KB. With BouncyCastle, 2.9 and 3.3 MB unshrunk, and at least 593 and 327 KB after R8. R8 lower bounds, because BouncyCastle loads classes by name.
+    - Classes missing from Android's API: none for sshj with BouncyCastle. MINA with BouncyCastle references `javax.management` and `javax.security.auth.login`.
+  - Decision D4: sshj with BouncyCastle, for Android compatibility, plain blocking streams (a tunnel is directly an `RfbTransport`, 4.8) and size. MINA's one advantage, a post-quantum hybrid key exchange (sntrup761x25519-sha512, which only it negotiated), is a follow-up to watch in sshj.
+  - Pitfalls for 4.3:
+    - Keepalives must be set before `connect()`. Set afterwards, sshj's never start, and the frozen server went unnoticed for 40 s.
+    - MINA's `putPublicKey` adds a length prefix, so fingerprints need `putRawPublicKey`.
+    - MINA checks the host key during an asynchronous key exchange that `connect().verify()` does not wait for.
+    - On Android, the bundled BouncyCastle must replace the platform's "BC" provider [VERIFY on the emulator].
+  - Test-harness lessons:
+    - Xvnc answers the first full-frame request with the screen layout only. A client that does not request again waits forever; this hung the first spike run for 10 minutes. The spike now gives each check a 90 s limit.
+    - With `set -e`, a failing command inside an exit trap sets the script's exit status.
+    - Rewriting a file by replacing it drops its executable bit.
+  - Cleanup: removed a leftover container from the v1.8 TLS work (`tlsprobe`, port 5999).
   - App (placeholder for 5.1): a plain Activity that lists the core's encodings. The 3.8 MB debug APK contains the core classes. It has no backups and no device transfer (`allowBackup=false` and data-extraction rules that exclude everything; 5.10 keeps secrets on the phone), the INTERNET permission, and a placeholder vector icon.
 
 ## Index Cross-Reference
@@ -393,14 +415,14 @@ Milestone M2. The RFB client lives in `core` (JVM-testable). Exit: rungs C-1 and
 
 Milestone M3. Exit: an interactive session works against Docker `sshd`; recorded `vim` and `tmux` sessions render correctly; VNC works through an SSH tunnel.
 
-- [ ] **4.1 SSH library spike (D4).**
+- [x] **4.1 SSH library spike (D4).** **[v1.12]** Done 2026-12-15: D4 = sshj 0.50.0 with BouncyCastle 1.87 (companion index v1.5, R§22). Spike and results in `android/spikes/ssh`; see the v1.12 snapshot.
   - Compare sshj and Apache MINA SSHD on Ed25519 keys, local forwarding, keepalive, Android compatibility and API ergonomics.
   - Record the decision in R§22.
   - *Refs:* SSH-01, D4. *Depends:* 0.2, 0.3. *Done when:* D4 is decided, with notes. `PF` · Agent
-- [ ] **4.2 SSH test container.**
+- [x] **4.2 SSH test container.** **[v1.12]** Done 2026-12-15: `android/testinfra/ssh` (OpenSSH 9.2 on the VNC test image, Xvnc on localhost only, per-run client keys). The Docker CI job brings it up and runs the spike's 12 checks with sshj and BouncyCastle (`run-ssh-spike.sh`).
   - `sshd` with password and key authentication, and a VNC server bound to localhost behind it.
   - *Depends:* 3.1. *Done when:* a CI job brings it up. `PF` · Agent
-- [ ] **4.3 SSH transport service.**
+- [ ] **4.3 SSH transport service.** **[v1.12]** Use sshj with BouncyCastle in `javaMain`, and avoid the pitfalls in the v1.12 snapshot: keepalive before connect, and BouncyCastle replacing Android's "BC" provider.
   - One connection per host, multiplexing shell sessions and local forwards.
   - Reconnect with backoff.
   - *Refs:* R§12. *Depends:* 4.1, 4.2. *Done when:* two shells and a forward share one connection in tests. `PF` · Agent
@@ -419,7 +441,7 @@ Milestone M3. Exit: an interactive session works against Docker `sshd`; recorded
   - Turn the cell grid into glyph quads, with font sizing from angular size (R§8.5 maths).
   - Shared logic only; the GL renderer comes in 5.7.
   - *Refs:* SSH-03. *Depends:* 4.6, 1.10. *Done when:* layout tests pass for several sizes. `PF` · Agent
-- [ ] **4.8 VNC over SSH.**
+- [ ] **4.8 VNC over SSH.** **[v1.12]** Shown in the spike: `RfbClient` over an sshj direct-tcpip channel's streams decodes a full frame from the localhost-only Xvnc, with no local listening socket.
   - The VNC client connects through an automatic local forward.
   - *Refs:* SSH-08, R§12. *Depends:* 3.2, 4.3. *Done when:* an integration test reaches the localhost-only VNC server in 4.2. `PF` · Agent
 
@@ -689,7 +711,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 | R9 | Text legibility | MT-16 missed | 1.10, 5.2, 3.7 | Agent | Open |
 | R10 | Play Store policy | Play submission | 10.4, 13.5 | User | Open |
 | R11 | MediaProjection rules | 9.1 friction | 9.1 | Agent | Open |
-| R12 | Security of server data and credentials | fuzz crashes; secrets in logs | 3.11, 4.4, 5.10 | Agent | Open |
+| R12 | Security of server data and credentials | fuzz crashes; secrets in logs | 3.11, 4.4, 5.10 **[v1.12]** (SSH tunnels are channel streams, not local ports other apps could reach; sshj has no post-quantum key exchange yet) | Agent | Open |
 | R13 | Dongle signal integrity | 6.5 study verdict | 6.5, 12.4 | Agent + User | Open |
 | R14 | Add-on latency and alignment | MT-14 missed | 6.2, 6.3, 12.2 | Agent | Open |
 | R15 | Camera tracking quality with glasses on | MT-15 missed | 6.4, 12.3 | Agent | Open |
@@ -719,6 +741,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-15 | 1.12 | Done: 4.1 (D4 = sshj with BouncyCastle; companion index v1.5) and 4.2 (SSH test container in CI). Spike: sshj and MINA SSHD, with and without BouncyCastle, against OpenSSH 9.2 (12 checks, including VNC through a tunnel and keepalives against a frozen server). Android cost and missing classes measured with D8 and R8. Findings: MINA has no Ed25519 without BouncyCastle; MINA references JMX and JAAS, which Android lacks; only MINA offers a post-quantum key exchange; keepalives must be set before connecting. CI for v1.11 was green, and the integration script now prints the adaptive summary. |
 | 2026-12-15 | 1.11 | Done: 3.10. `QualityController` and `AdaptiveQuality` pick lossless or JPEG quality from per-update throughput, with fence round trips as a guard. On a link shaped to 3 Mbit/s with `tc` in Docker, Xvnc and x11vnc go to JPEG quality 4 in 2.3 s and back to lossless 8–9 s after the link recovers. Throughput estimates are within 7% of the shaped rate. Findings: continuous updates use 2.9 of 3 Mbit/s, request and answer only 1.1. Docker Desktop's MTU of 65535 breaks `tc` shaping, so the container sets 1500. CI for v1.10 was green. Tests: 113 JVM, 60 Android host, 1 app; 12 integration tests per server. |
 | 2026-12-15 | 1.10 | Done: 0.3 and 0.4. The core builds for Android (AGP 9.5.3 KMP library plugin, minSdk 29, compileSdk 37) with shared Java code in `javaMain`; Gradle 9.9.4, Kotlin 2.5.0. Added `AndroidJpegDecoder` and a placeholder `app`. Under Robolectric, recorded sessions replay identically with Android's JPEG decoder, and the TLS tests pass with Conscrypt. Lint covers the core's Android code and refuses calls above minSdk. Findings: three JDK 9 APIs missing on Android in the TLS code; Robolectric's Conscrypt breaks the JDK's TLS. Tests: 102 JVM, 50 Android host, 1 app. |
 | 2026-12-15 | 1.9 | Done: 3.6 (XCursor, Cursor With Alpha, QEMU extended key events with an evdev-to-XT table checked against TigerVNC) and 3.8 (extended clipboard, UTF-8 both ways on Xvnc). Findings: TigerVNC uses scancodes only with RawKeyboard=1; libvncserver advertises the extended clipboard that x11vnc cannot use (the client sends Latin-1 first to such servers); x0vncserver 1.12 has no clipboard. Corrected: x0vncserver sends cursor shapes once the cursor changes. `android/core` has 102 tests. |
