@@ -1,9 +1,9 @@
 # ArcDesk for Android: Execution Plan
 
-Index Version: 1.2
+Index Version: 1.3
 Created: 2026-12-15
 Companion index: `Plans/arcdesk-android-implementation-v1.4.md` **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
-Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot.
+Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green.
 
 ---
 
@@ -98,6 +98,10 @@ As of 2026-12-15:
   - `android/core` is a Kotlin Multiplatform module (JVM target) with 30 tests. It reproduces the desktop filter on the golden recording exactly: the worst quaternion component difference is 0.0 (MT-5).
   - Desktop: `arcdesk record`, `--tracker replay:<file>` and `arcdesk imu-bridge` exist, with the ADIM spec in `docs/adim-format.md`. There are 34 desktop tests (MT-17).
   - Found on the Mac: an Android SDK (platform 35, build-tools 36, emulator 35.4.9) and an x86_64 API 36 AVD (`Medium_Phone_API_36`) already exist; only the Android Studio app is missing. This may shrink Q-8 (see 0.6).
+- **[v1.3]** As of 2026-12-15 (`/loop` in the main session; the overnight loop handed over and stopped):
+  - CI had never run: the workflow listened for pushes to `main`, but the repo's branch is `master`. Fixed; runs for both suites are green, and the actions are on their current major versions (0.4).
+  - Done: 1.9 (config sources, hosts, workspaces, desktop keys preserved) and 1.11 (multi-source fusion; synthetic MT-15 0.32° per 9.5 min against 11.4° uncorrected).
+  - `android/core` now has 44 tests.
 
 ## Index Cross-Reference
 
@@ -140,6 +144,7 @@ Exit: decisions recorded, project skeleton builds, shared test data in place, em
   - A GitHub Actions workflow runs the desktop `pytest`, the Kotlin JVM tests and the Android unit tests.
   - Docker service jobs come in 3.1 and 4.2.
   - Keep it cheap: the repo is private and minutes are metered.
+  - **[v1.3]** The trigger was `push: [main]` while the repo's branch is `master`, so no run had happened; now `[master, main]`. First runs green for the desktop and Kotlin JVM jobs (run 49493032624 and the next). Actions moved to checkout v7, setup-python v7, setup-java v6, setup-gradle v6 after deprecation warnings. Still pending: the Android unit-test job, with the `app` module.
   - *Depends:* 0.3. *Done when:* a pull request shows all three suites green. `PF` · Agent
 - [x] **0.5 Shared test data.** **[v1.2]** Done 2026-12-15. Everything is in `testdata/` (see its README): the RayNeo IMU and INFO frames (`rayneo/*.hex`), desktop config files (`config/`), the golden recording and filter outputs (`recordings/`, `golden/`) and a cross-language ADIM fixture. Both the Python and the Kotlin tests read them.
   - Move the captured RayNeo frames (IMU and INFO) from `tests/test_core.py` into `testdata/` files.
@@ -183,13 +188,13 @@ Milestone M1. All code is in `core/commonMain`, tested on the JVM. Exit: rung C-
   - Run the same recordings through the Python and Kotlin filters and compare orientation per sample.
   - Use simulator-generated recordings first, then the real ones from 2.6.
   - *Refs:* R§25.3. *Depends:* 1.6, 1.7, 2.1. *Done when:* MT-5 is met on every recording. `PF` · Agent
-- [ ] **1.9 Config model.** **[v1.2]** In progress: `Config`/`ScreenConfig` (kotlinx.serialization) parse the desktop `config.json` (fixtures in `testdata/config/`); presets ported; unknown keys ignored. Pending: new source strings, workspaces, Android-only fields round-trip.
+- [x] **1.9 Config model.** **[v1.3]** Done 2026-12-15: `Source.parse`/`format` covers every R§17 source string (`vnc:<id>[#n]`, `ssh:`, `web:`, `video:`, `mirror`, `app:`, `display:`, `virtual`, `test`), and malformed strings round-trip verbatim as `Unknown`. `Host` (no secrets; `via_ssh`, `wol_mac`, `security`) and `Workspace` models, `gaze_focus` (D8) and `refresh_cap`, `openWorkspace()`, and `problems()` for broken host references. Keys the model doesn't know (desktop-only or newer) are kept and written back unchanged, so one file can serve both apps. Presets now include `mirror` (the phone screen on Android) and `test`. **[v1.2]** In progress: `Config`/`ScreenConfig` (kotlinx.serialization) parse the desktop `config.json` (fixtures in `testdata/config/`); presets ported; unknown keys ignored. Pending: new source strings, workspaces, Android-only fields round-trip.
   - Settings, screens, presets and workspaces using desktop key names, plus the new source strings (`vnc:`, `ssh:`, `web:`, `video:`, `mirror`, `app:`, `test`).
   - *Refs:* R§17. *Depends:* 0.3. *Done when:* a desktop `config.json` parses, and Android-only fields round-trip. `PF` · Agent
 - [x] **1.10 Screen geometry.** **[v1.2]** Done: `Geometry.screenMesh`, `ScreenConfig.model()` placement, and `Resolution.ideal` (48 px/deg, multiple of 8, clamped), with a table-driven test (default screen → 1664×936, "big" → 2552×1432).
   - Curved-mesh generation, placement maths, and the angular-size → ideal-remote-resolution helper (about 48 px per degree).
   - *Refs:* R§6, R§8.5. *Depends:* 1.1. *Done when:* the mesh test matches desktop curvature, and the resolution helper has table-driven tests. `PF` · Agent
-- [ ] **1.11 Multi-source fusion scaffolding.**
+- [x] **1.11 Multi-source fusion scaffolding.** **[v1.3]** Done 2026-12-15 (`MultiSource.kt`): `ClockOffsetEstimator` (one-way lower envelope, or NTP-style ping/pong round trips; sliding window for clock drift), `OrientationHistory`, `YawCorrector` (confidence-gated, rate-limited to 0.5°/s, outlier rejection and re-alignment without a jump) and `MultiSourceFusion`, which presents everything as one `OrientationSource`. The reference is compared with the IMU orientation *at its capture time*, so its latency never reaches head motion. Synthetic results: 10-minute session with a 0.02°/s unlearned gyro bias and a 30 Hz reference 80 ms late, corrected drift 0.32° against 11.4° uncorrected (MT-15 ≤ 1°). A 150 ms-late reference moved the view by 0.004° around a 300°/s turn, with zero rejected samples. Caveat recorded in code: one-way clock estimates absorb any constant pipeline delay, so camera sources should stamp frames in host time or answer pings.
   - Blend a secondary absolute yaw reference in with low gain and confidence gating.
   - Add a clock-offset estimator for each source.
   - *Refs:* R§27.2. *Depends:* 1.6. *Done when:* a synthetic drift test shows the corrected yaw drift within MT-15, and a delayed-source test shows no added rotation latency. `PF` · Agent
@@ -537,7 +542,7 @@ Scope is set by 7.1. If L0 works, 12.2 and 12.3 remain valuable as other-glasses
 | MT-12 | Thermal | ≥60 Hz sustained for 60 min | 7.5, 8.5 | R§19, R3 | not measured |
 | MT-13 | IMU bridge latency (Mac → emulator) | ≤10 ms p95 | timestamped echo through the bridge | R§27.4 | ~~not measured~~ **[v1.2]** loopback 0.08 ms p95; the emulator path waits on 5.x |
 | MT-14 | L5 add-on latency and rate | ≤20 ms p95, ≥150 Hz | device vs host timestamps | R§26.2, R14 | not measured |
-| MT-15 | Yaw drift with camera correction | ≤1° per 10 min | 10-minute session with L6 on | R§26.5, R15 | not measured |
+| MT-15 | Yaw drift with camera correction | ≤1° per 10 min | 10-minute session with L6 on | R§26.5, R15 | not measured **[v1.3]** synthetic (1.11): 0.32° per 9.5 min, against 11.4° uncorrected; the real measurement waits on 6.4 |
 | MT-16 | Text legibility | 12 pt remote text readable at default screen size and distance | structured reading test with the glasses | R§8.5, R9 | not measured |
 | MT-17 | Desktop regression | desktop unit tests pass (24 at plan start) | CI (0.4) | — | ~~24 passing~~ **[v1.2]** 34 passing |
 
@@ -606,6 +611,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-15 | 1.3 | Main-session `/loop` takes over from the overnight fork. CI fixed (branch trigger `master`) and green; actions bumped (0.4). Done: 1.9 (sources, hosts, workspaces, key preservation) and 1.11 (multi-source fusion; synthetic MT-15 0.32°). `android/core` has 44 tests. |
 | 2026-12-15 | 1.2 | Overnight progress (agent alone). Done: 0.2 (licence review, index v1.4; D5 resolves to our own VT parser), 0.5, 1.1–1.7, 1.10, 2.1, 2.3. In progress: 0.3, 0.4, 1.8 (simulated golden data; MT-5 met with zero difference), 1.9, 2.2. MT-13 measured on loopback; MT-17 is now 34 tests. Found an existing Android SDK, emulator and AVD on the Mac (0.6, Q-8). Q-9 done. Companion index reference updated to v1.4. |
 | 2026-12-15 | 1.1 | Decisions D1–D13 recorded after a guided review (index v1.3): task 0.1 done, Q-4 done. D6 amendment propagated to 13.5. Companion index reference updated to v1.3. |
 | 2026-12-15 | 1.0 | Created from the companion index v1.2. Phases 0–13 with 101 tasks, ordered phone-free first (R§25); VNC core as phase 3 with multi-screen as an exit criterion; first hardware session as phase 7 with the fallback ladder (R§26) behind it. Metrics MT-1–MT-17, curriculum ladder C-0–C-10, risk register (R1–R15 plus XR-1–XR-5), collaborator queue Q-1–Q-9. |
