@@ -27,10 +27,18 @@ jobs:
         run: |
           python -m pip install --upgrade pip
           pip install -e . pytest pyflakes
+      - name: Xvfb and Mesa (OpenGL for the replay snapshot test, execution plan 2.2)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends xvfb libgl1 libglx-mesa0 libgl1-mesa-dri libegl1 \
+            libx11-6 libxext6 libxrandr2 libxinerama1 libxcursor1 libxi6 libxkbcommon0
       - name: Lint
         run: python -m pyflakes arcdesk tests scripts
       - name: Test
-        run: python -m pytest -q
+        env:
+          ARCDESK_REQUIRE_GL: "1"          # the snapshot test must run here, not skip
+          LIBGL_ALWAYS_SOFTWARE: "1"
+        run: xvfb-run -a -s "-screen 0 1920x1080x24" python -m pytest -q
 
   android-core:
     # The runner's preinstalled Android SDK (ANDROID_HOME); AGP fetches a missing platform itself.

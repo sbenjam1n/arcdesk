@@ -5,6 +5,7 @@
   arcdesk probe                check the glasses: device info, IMU rate, buttons
   arcdesk record FILE          record head tracking to a file (.adim or .jsonl)
   arcdesk imu-bridge           stream live head tracking over TCP (Android emulator, tools)
+  arcdesk render-replay FILE   render a recording offscreen, frame by frame (snapshot tests)
   arcdesk displays             list displays as ArcDesk sees them
   arcdesk ctl <action>         control a running instance (recenter, mode, toggle, ...)
   arcdesk init [--preset P]    write a config file you can edit
@@ -49,6 +50,23 @@ def cmd_run(a) -> int:
     app = App(cfg, preview=a.preview, config_path=a.config, snapshot=a.snapshot,
               snapshot_after=a.snapshot_after, run_for=a.run_for)
     return app.run()
+
+
+def cmd_render_replay(a) -> int:
+    cfg = cfgmod.load(a.config) if a.config else cfgmod.Config()
+    if a.preset:
+        cfgmod.apply_preset(cfg, a.preset)
+    if a.mode:
+        cfg.mode = a.mode
+    try:
+        w, h = (int(v) for v in a.size.lower().split("x"))
+    except ValueError:
+        print(f"--size: expected WxH, got {a.size!r}", file=sys.stderr)
+        return 2
+    from .render.replay_render import render_replay
+    m = render_replay(cfg, a.file, a.out, every=a.every, fps=a.fps, size=(w, h), png=not a.no_png)
+    print(f"{len(m['frames'])} frames of {m['seconds']} s ({m['mode']}, {len(m['screens'])} screens) in {a.out}")
+    return 0
 
 
 def cmd_probe(a) -> int:
@@ -379,6 +397,17 @@ def main(argv=None) -> int:
     br.add_argument("--tracker", help="auto | rayneo | xreal | sim:sweep | replay:<file>")
     br.add_argument("--seconds", type=float, default=0, help="stop after N seconds (default: run until Ctrl+C)")
     br.set_defaults(fn=cmd_imu_bridge)
+
+    rr = sub.add_parser("render-replay", help="render a recording offscreen on its own clock (deterministic)")
+    rr.add_argument("file", help=".adim or .jsonl recording")
+    rr.add_argument("--out", required=True, help="directory for the frames and manifest.json")
+    rr.add_argument("--every", type=float, default=0.5, help="seconds of recording between saved frames")
+    rr.add_argument("--fps", type=float, default=60.0, help="frame rate the session is played at")
+    rr.add_argument("--size", default="1280x720", help="frame size; 2.5 times wider than high renders side by side")
+    rr.add_argument("--preset", choices=list(cfgmod.PRESETS), help="screen layout preset")
+    rr.add_argument("--mode", choices=["anchored", "follow", "locked"])
+    rr.add_argument("--no-png", action="store_true", help="manifest only")
+    rr.set_defaults(fn=cmd_render_replay)
 
     d = sub.add_parser("displays", help="list displays")
     d.set_defaults(fn=cmd_displays)

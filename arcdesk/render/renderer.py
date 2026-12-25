@@ -67,8 +67,14 @@ class ScreenView:
 
 
 class Renderer:
-    def __init__(self, cfg: Config, preview: bool = False, preview_size=(1280, 720), monitor_names=None):
+    def __init__(self, cfg: Config, preview: bool = False, preview_size=(1280, 720), monitor_names=None,
+                 offscreen: bool = False):
+        """offscreen: no visible window and no display pacing; frames go to a framebuffer object of
+        preview_size and come back through draw(capture=True) (replay rendering, tests)."""
         self.cfg = cfg
+        self.offscreen = offscreen
+        self.fbo = None
+        self.last_capture = None
         self.monitor_names = list(monitor_names or [])
         self.preview = preview
         self.preview_size = preview_size
@@ -128,6 +134,9 @@ class Renderer:
             glfw.window_hint(glfw.COCOA_RETINA_FRAMEBUFFER, False)
             glfw.window_hint(glfw.COCOA_GRAPHICS_SWITCHING, True)
 
+        if self.offscreen:
+            self._open_offscreen()
+            return
         monitor, name = (None, None) if self.preview else self.find_monitor()
         if monitor is not None:
             mode = glfw.get_video_mode(monitor)
@@ -168,6 +177,28 @@ class Renderer:
         glfw.set_cursor_pos_callback(self.window, self._mouse)
         glfw.set_key_callback(self.window, self._key)
         self._gl_init()
+
+    def _open_offscreen(self) -> None:
+        self.preview = True
+        w, h = self.preview_size
+        glfw.window_hint(glfw.VISIBLE, False)
+        self.window = glfw.create_window(w, h, "ArcDesk (offscreen)", None, None)
+        if not self.window:
+            raise RuntimeError("could not create an OpenGL context")
+        glfw.make_context_current(self.window)
+        self.paced = False
+        self.layer_present = False
+        self._gl_init()
+        # render into our own framebuffer: a hidden window's may have no pixels behind it
+        self.fbo = GL.glGenFramebuffers(1)
+        self._fbo_color = GL.glGenRenderbuffers(1)
+        GL.glBindRenderbuffer(GL.GL_RENDERBUFFER, self._fbo_color)
+        GL.glRenderbufferStorage(GL.GL_RENDERBUFFER, GL.GL_RGBA8, w, h)
+        GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, self.fbo)
+        GL.glFramebufferRenderbuffer(GL.GL_FRAMEBUFFER, GL.GL_COLOR_ATTACHMENT0, GL.GL_RENDERBUFFER, self._fbo_color)
+        if GL.glCheckFramebufferStatus(GL.GL_FRAMEBUFFER) != GL.GL_FRAMEBUFFER_COMPLETE:
+            raise RuntimeError("offscreen framebuffer incomplete")
+        log.info("rendering offscreen at %dx%d", w, h)
 
     def _setup_present(self) -> None:
         """macOS: present through a Core Animation layer instead of swapping GL buffers.
@@ -296,9 +327,15 @@ class Renderer:
         self.flash_until = time.perf_counter() + 0.35
 
     # ----------------------------------------------------------------- frame
-    def draw(self, q_view, hud: dict | None = None, capture_path: str | None = None) -> None:
-        """q_view: head orientation relative to the scene reference (body -> scene)."""
-        fbw, fbh = glfw.get_framebuffer_size(self.window)
+    def draw(self, q_view, hud: dict | None = None, capture_path: str | None = None, capture: bool = False) -> None:
+        """q_view: head orientation relative to the scene reference (body -> scene). With
+        capture_path the frame is written there as a PNG; with either, it is kept in last_capture
+        (RGBA, top row first)."""
+        if self.offscreen:
+            fbw, fbh = self.preview_size
+            GL.glBindFramebuffer(GL.GL_FRAMEBUFFER, self.fbo)
+        else:
+            fbw, fbh = glfw.get_framebuffer_size(self.window)
         self.size = (fbw, fbh)
         if self.layer_present:
             from .. import native_mac
@@ -333,13 +370,17 @@ class Renderer:
                 self._draw_scene(view, fbw / fbh)
         self._draw_hud(hud or {})
 
-        if capture_path:
+        if capture_path or capture:
             GL.glPixelStorei(GL.GL_PACK_ALIGNMENT, 1)
             data = GL.glReadPixels(0, 0, fbw, fbh, GL.GL_RGBA, GL.GL_UNSIGNED_BYTE)
             img = np.frombuffer(data, dtype=np.uint8).reshape(fbh, fbw, 4)[::-1]
-            write_png(capture_path, img)
+            self.last_capture = img
+            if capture_path:
+                write_png(capture_path, img)
 
-        if self.layer_present:
+        if self.offscreen:
+            GL.glFinish()
+        elif self.layer_present:
             from .. import native_mac
             native_mac.present_end()
         else:

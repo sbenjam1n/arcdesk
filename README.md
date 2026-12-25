@@ -341,6 +341,7 @@ arcdesk run --preview --tracker sim:sweep                 # a slow scripted look
 | `arcdesk probe [--seconds N]` | show live head tracking and button events, to check your glasses work |
 | `arcdesk record FILE [--seconds N] [--tracker T]` | record head tracking to a file (`.adim`, or `.jsonl` for text; format in [docs/adim-format.md](docs/adim-format.md)) |
 | `arcdesk imu-bridge [--port 7701] [--tracker T]` | stream live head tracking over TCP, for the Android app in the emulator (`adb reverse tcp:7701 tcp:7701`) or your own tools |
+| `arcdesk render-replay FILE --out DIR [--every S] [--size WxH] [--mode M]` | render a recording offscreen on its own clock, with every screen as a test pattern: PNG frames every S seconds (default 0.5) and a `manifest.json` with each frame's head angles and SHA-256. The same recording and config always give the same frames, so it doubles as a snapshot test |
 | `arcdesk calibrate [--save]` | work out how the motion sensor is mounted, in two steps, if the scene moves the wrong way |
 | `arcdesk displays` | list displays with ids, resolutions, positions, and main, built-in and mirroring flags |
 | `arcdesk init [--preset P] [--force]` | write a config file to edit; it won't overwrite an existing one without `--force` |
@@ -724,7 +725,7 @@ Ideas, roughly in order:
   - Confirm the RayNeo button codes.
 - **OpenXR on Linux:** a RayNeo driver for Monado, so VR apps can use the glasses as a headset that tracks rotation only.
 - **Packaging:** Homebrew and PyPI.
-- **ArcDesk for Android** (in development, [`android/`](android/README.md)). It shows floating screens on the glasses from a phone, with VNC remote desktops and a built-in SSH terminal as first-class screen sources. Its shared Kotlin core already reproduces the desktop head tracking exactly, its VNC client decodes a real TigerVNC desktop pixel for pixel, its SSH service carries terminals and VNC over one connection per host, and its terminal emulator matches recordings of vim, htop and tmux. See the [execution plan](Plans/arcdesk-android-execution-plan-v1.17.md).
+- **ArcDesk for Android** (in development, [`android/`](android/README.md)). It shows floating screens on the glasses from a phone, with VNC remote desktops and a built-in SSH terminal as first-class screen sources. Its shared Kotlin core already reproduces the desktop head tracking exactly, its VNC client decodes a real TigerVNC desktop pixel for pixel, its SSH service carries terminals and VNC over one connection per host, and its terminal emulator matches recordings of vim, htop and tmux. See the [execution plan](Plans/arcdesk-android-execution-plan-v1.18.md).
 
 ## Development
 
@@ -745,7 +746,8 @@ The unit tests cover:
 - screen-mesh curvature,
 - `xrandr` parsing,
 - motion-sensor axis calibration,
-- the control server's security checks.
+- the control server's security checks,
+- replay rendering: a recorded session rendered twice, offscreen, must give identical frames (`tests/test_replay_render.py`; it needs OpenGL, so CI runs the tests under Xvfb with Mesa).
 
 ### Linux end-to-end test in Docker
 

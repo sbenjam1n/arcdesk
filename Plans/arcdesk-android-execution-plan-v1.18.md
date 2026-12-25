@@ -1,9 +1,9 @@
 # ArcDesk for Android: Execution Plan
 
-Index Version: 1.17
+Index Version: 1.18
 Created: 2026-12-15
 Companion index: ~~`Plans/arcdesk-android-implementation-v1.4.md`~~ ~~**[v1.12]** `Plans/arcdesk-android-implementation-v1.5.md` (D4 decided)~~ ~~**[v1.13]** `Plans/arcdesk-android-implementation-v1.6.md` (SSH notes; post-quantum correction)~~ ~~**[v1.14]** `Plans/arcdesk-android-implementation-v1.7.md` (SSH-02 built)~~ ~~**[v1.15]** `Plans/arcdesk-android-implementation-v1.8.md` (SSH-03, SSH-04 layout and themes)~~ ~~**[v1.16]** `Plans/arcdesk-android-implementation-v1.9.md` (VNC-30 done)~~ **[v1.17]** `Plans/arcdesk-android-implementation-v1.10.md` (VNC-31 done) **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
-Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9). **[v1.9]** Every pseudo-encoding and input path in the plan is done and exercised against real servers (3.6, 3.8 done), including Unicode clipboard and keyboard scancodes. **[v1.10]** Phase 0 is done: the core builds for Android too, a placeholder app builds an APK, and CI runs the Android host tests (Robolectric) and lint. **[v1.11]** Adaptive quality works on a link shaped in Docker (3.10 done): lossless on an open link, JPEG within 2.3 s at 3 Mbit/s, lossless again when the link recovers. **[v1.12]** Phase 4 has started: D4 is decided (sshj with BouncyCastle) after a spike against an SSH test container that CI now runs. **[v1.13]** The SSH service is in the core (4.3, 4.4, 4.5, 4.8 done): one connection per host with reconnects, host-key checks, key generation and import, and VNC over SSH, tested in-process on the JVM and Android and against OpenSSH in CI. **[v1.14]** The terminal emulator is done (4.6): replayed recordings of bash, vim, htop, tmux and vttest match tmux cell by cell. **[v1.15]** Terminal text layout is done (4.7), which completes phase 4 (SSH and terminal core); the Keystore-backed key storage and the screens that use all this come with the app (phase 5). **[v1.16]** Decoder fuzzing is done (3.11): Jazzer ran 10⁷ inputs on every decoder and the message parser, and the one crash it found is fixed; MT-9 is met. **[v1.17]** The Docker server matrix is complete (3.1, 3.2): the client connects to and passes against Xvnc, x11vnc (whole screen and `-clip`), x0vncserver and wayvnc on headless Sway, so milestone M2 is reached.
+Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9). **[v1.9]** Every pseudo-encoding and input path in the plan is done and exercised against real servers (3.6, 3.8 done), including Unicode clipboard and keyboard scancodes. **[v1.10]** Phase 0 is done: the core builds for Android too, a placeholder app builds an APK, and CI runs the Android host tests (Robolectric) and lint. **[v1.11]** Adaptive quality works on a link shaped in Docker (3.10 done): lossless on an open link, JPEG within 2.3 s at 3 Mbit/s, lossless again when the link recovers. **[v1.12]** Phase 4 has started: D4 is decided (sshj with BouncyCastle) after a spike against an SSH test container that CI now runs. **[v1.13]** The SSH service is in the core (4.3, 4.4, 4.5, 4.8 done): one connection per host with reconnects, host-key checks, key generation and import, and VNC over SSH, tested in-process on the JVM and Android and against OpenSSH in CI. **[v1.14]** The terminal emulator is done (4.6): replayed recordings of bash, vim, htop, tmux and vttest match tmux cell by cell. **[v1.15]** Terminal text layout is done (4.7), which completes phase 4 (SSH and terminal core); the Keystore-backed key storage and the screens that use all this come with the app (phase 5). **[v1.16]** Decoder fuzzing is done (3.11): Jazzer ran 10⁷ inputs on every decoder and the message parser, and the one crash it found is fixed; MT-9 is met. **[v1.17]** The Docker server matrix is complete (3.1, 3.2): the client connects to and passes against Xvnc, x11vnc (whole screen and `-clip`), x0vncserver and wayvnc on headless Sway, so milestone M2 is reached. **[v1.18]** Replay rendering is deterministic and snapshot-tested (2.2); every phase 0–4 task that needs neither hardware nor an answer from the user is now done.
 
 ---
 
@@ -334,6 +334,31 @@ As of 2026-12-15:
     - 2.2 (renderer snapshot test), the last task that needs no new hardware or answers.
     - Otherwise everything open waits on the user: Q-5 (Mac Screen Sharing) for 3.9 and 3.14; Q-8 (emulator) for phase 5.
 
+- **[v1.18]** As of 2026-12-25 (`/loop`, sixteenth round):
+  - CI for v1.17 was green on all three jobs; the log shows all five VNC servers ran.
+  - The terminal fuzz target finished: 10⁷ inputs in 92 minutes, no findings. So all 15 Jazzer targets have now passed 10⁷ inputs.
+  - Done: 2.2, replay through the desktop renderer with a snapshot test.
+    - `arcdesk render-replay FILE --out DIR`:
+      - Feeds a recording through the same filter and pose controller as `arcdesk run`, at a fixed 60 frames a second on the recording's own clock.
+      - Recenters after 200 samples, as `run` does.
+      - Renders every screen of the config as a test pattern into an offscreen framebuffer.
+      - Writes PNG frames every 0.5 s and a manifest with each frame's head angles and the SHA-256 of its pixels.
+      - Nothing depends on wall-clock time: the renderer gained an offscreen mode, and the test pattern's moving marker takes the replay's clock.
+    - `tests/test_replay_render.py` renders `sim_golden.adim` with the three-screen follow config twice, in separate processes, and requires all 22 frames to match. It also checks:
+      - the session's shape: still, a look-around of more than ±10° that follow mode catches up with, still again;
+      - that the first frame shows the centre screen.
+    - Runs:
+      - on the Mac (Intel UHD 630, OpenGL 4.1) in 4 s;
+      - under Xvfb with Mesa llvmpipe (OpenGL 4.5) in the Linux test image, where two runs also match.
+    - CI's desktop job now installs Xvfb and Mesa, and runs the Python tests under `xvfb-run` with `ARCDESK_REQUIRE_GL=1`, so the snapshot test fails rather than skips if OpenGL is missing.
+    - `arcdesk run` is unchanged; the Linux end-to-end test in Docker still renders the virtual monitor.
+  - Tests: Python 35 (1 new); Android unchanged (202 JVM, 135 Android host, 102 fuzz seed replays).
+  - What is left needs the user or hardware:
+    - Q-5 (Mac Screen Sharing): 2.4, 3.9, 3.14.
+    - Q-8 (emulator): 0.6 and phase 5.
+    - The glasses: 2.5, 2.6 and with them 1.8's real recordings; phases 6 to 8.
+    - Q-1, Q-2, Q-3 and Q-6 as listed in the queue.
+
 ## Index Cross-Reference
 
 | Index phase (R§20) | Plan phases |
@@ -443,7 +468,7 @@ All work here is in the existing Python package and is phone-free. Exit: real re
 - [x] **2.1 `arcdesk record`.** **[v1.2]** Done: binary `.adim` or text `.jsonl` output, with clock frames every second and tracker metadata. Tested with the simulator; the real glasses wait on 2.5.
   - Record the glasses' IMU to `.adim`, with `--seconds`.
   - *Refs:* R§27.5. *Depends:* 1.4 (spec). *Done when:* a recording replays in both the Python and Kotlin readers; unit test added. `PF` `MAC` · Agent
-- [ ] **2.2 `--tracker replay:<file>`.** **[v1.2]** Replay tracker done (`arcdesk/devices/replay.py`: real-time pacing, loop, speed) and tested. The renderer snapshot test across two runs is pending.
+- [x] **2.2 `--tracker replay:<file>`.** **[v1.18]** Done 2026-12-25: `arcdesk render-replay` renders a recording offscreen on its own clock, and `tests/test_replay_render.py` renders it twice and compares every frame's SHA-256; CI runs it under Xvfb with Mesa. **[v1.2]** Replay tracker done (`arcdesk/devices/replay.py`: real-time pacing, loop, speed) and tested. The renderer snapshot test across two runs is pending.
   - Replay recordings through the desktop renderer.
   - *Refs:* R§27.4. *Depends:* 2.1. *Done when:* a replayed session renders identically across two runs (snapshot test). `PF` · Agent
 - [x] **2.3 `arcdesk imu-bridge`.** **[v1.2]** Done: `arcdesk/bridge.py`, TCP 127.0.0.1:7701 by default, warns when listening beyond localhost. Sends the header, IMU frames and clock frames; answers pings with pongs. Loopback round trip measured p50 0.05 ms and p95 0.08 ms with a test asserting under 10 ms; the Mac-to-emulator measurement is in 5.x.
@@ -865,6 +890,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-25 | 1.18 | Done: 2.2 (`arcdesk render-replay`: deterministic offscreen replay rendering; snapshot test of two runs, in CI under Xvfb and Mesa). The terminal fuzz target passed 10⁷ inputs. Everything left open needs hardware or an answer from the user. |
 | 2026-12-25 | 1.17 | Done: 3.1 (x11vnc `-clip` and wayvnc on headless Sway join the Docker matrix; CI runs five servers) and 3.2 (the client connects to every server); milestone M2 reached. Client: ExtendedDesktopSize status 4 (forwarded), from wayvnc. Companion index v1.10. |
 | 2026-12-24 | 1.16 | Done: 3.11 (Jazzer: 15 coverage-guided targets, 10⁷ inputs each on every decoder, the message parser and the handshake; MT-9 met). Finding fixed: an RFB 3.3 server choosing VeNCrypt crashed the client. Hardening: tab counts in the terminal. Lint: newer-version checks informational; sshd-core 2.21.0. Companion index v1.9. |
 | 2026-12-15 | 1.15 | Done: 4.7 (terminal text layout: sizing from angular size at 1.5× 48 px/deg, layout into backgrounds, glyphs, shapes and cursor, box drawing as rectangles, see-through themes, shelf glyph atlas). Tests: eight screen sizes, exact grids from `screenFor`, all 56 recorded checkpoints laid out on four screens. Companion index v1.8. |

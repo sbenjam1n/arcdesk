@@ -92,12 +92,15 @@ def make_pattern(w: int, h: int, label: str = "ARCDESK") -> np.ndarray:
 class TestPattern(Source):
     name = "test"
 
-    def __init__(self, width: int = 1920, height: int = 1080, label: str = "ARCDESK"):
+    def __init__(self, width: int = 1920, height: int = 1080, label: str = "ARCDESK", clock=None):
+        """clock: seconds for the moving marker; by default the time since creation. A replay
+        passes the recording's own time, so the picture does not depend on how fast it runs."""
         super().__init__()
         self.size = (width, height)
         self.label = label
         self._img = make_pattern(width, height, label)
         self._t0 = time.perf_counter()
+        self._clock = clock or (lambda: time.perf_counter() - self._t0)
 
     def gl_init(self) -> None:
         w, h = self.size
@@ -108,7 +111,7 @@ class TestPattern(Source):
     def update(self) -> bool:
         # moving marker along the top so you can see frames are live
         w, h = self.size
-        t = time.perf_counter() - self._t0
+        t = self._clock()
         x = int((math.sin(t * 1.3) * 0.5 + 0.5) * (w - 200)) + 100
         strip = self._img[16:40].copy()
         strip[:, max(0, x - 40):x + 40, :3] = (255, 80, 80)
