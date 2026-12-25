@@ -1,9 +1,9 @@
 # ArcDesk for Android: Execution Plan
 
-Index Version: 1.16
+Index Version: 1.17
 Created: 2026-12-15
-Companion index: ~~`Plans/arcdesk-android-implementation-v1.4.md`~~ ~~**[v1.12]** `Plans/arcdesk-android-implementation-v1.5.md` (D4 decided)~~ ~~**[v1.13]** `Plans/arcdesk-android-implementation-v1.6.md` (SSH notes; post-quantum correction)~~ ~~**[v1.14]** `Plans/arcdesk-android-implementation-v1.7.md` (SSH-02 built)~~ ~~**[v1.15]** `Plans/arcdesk-android-implementation-v1.8.md` (SSH-03, SSH-04 layout and themes)~~ **[v1.16]** `Plans/arcdesk-android-implementation-v1.9.md` (VNC-30 done) **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
-Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9). **[v1.9]** Every pseudo-encoding and input path in the plan is done and exercised against real servers (3.6, 3.8 done), including Unicode clipboard and keyboard scancodes. **[v1.10]** Phase 0 is done: the core builds for Android too, a placeholder app builds an APK, and CI runs the Android host tests (Robolectric) and lint. **[v1.11]** Adaptive quality works on a link shaped in Docker (3.10 done): lossless on an open link, JPEG within 2.3 s at 3 Mbit/s, lossless again when the link recovers. **[v1.12]** Phase 4 has started: D4 is decided (sshj with BouncyCastle) after a spike against an SSH test container that CI now runs. **[v1.13]** The SSH service is in the core (4.3, 4.4, 4.5, 4.8 done): one connection per host with reconnects, host-key checks, key generation and import, and VNC over SSH, tested in-process on the JVM and Android and against OpenSSH in CI. **[v1.14]** The terminal emulator is done (4.6): replayed recordings of bash, vim, htop, tmux and vttest match tmux cell by cell. **[v1.15]** Terminal text layout is done (4.7), which completes phase 4 (SSH and terminal core); the Keystore-backed key storage and the screens that use all this come with the app (phase 5). **[v1.16]** Decoder fuzzing is done (3.11): Jazzer ran 10⁷ inputs on every decoder and the message parser, and the one crash it found is fixed; MT-9 is met.
+Companion index: ~~`Plans/arcdesk-android-implementation-v1.4.md`~~ ~~**[v1.12]** `Plans/arcdesk-android-implementation-v1.5.md` (D4 decided)~~ ~~**[v1.13]** `Plans/arcdesk-android-implementation-v1.6.md` (SSH notes; post-quantum correction)~~ ~~**[v1.14]** `Plans/arcdesk-android-implementation-v1.7.md` (SSH-02 built)~~ ~~**[v1.15]** `Plans/arcdesk-android-implementation-v1.8.md` (SSH-03, SSH-04 layout and themes)~~ ~~**[v1.16]** `Plans/arcdesk-android-implementation-v1.9.md` (VNC-30 done)~~ **[v1.17]** `Plans/arcdesk-android-implementation-v1.10.md` (VNC-31 done) **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
+Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9). **[v1.9]** Every pseudo-encoding and input path in the plan is done and exercised against real servers (3.6, 3.8 done), including Unicode clipboard and keyboard scancodes. **[v1.10]** Phase 0 is done: the core builds for Android too, a placeholder app builds an APK, and CI runs the Android host tests (Robolectric) and lint. **[v1.11]** Adaptive quality works on a link shaped in Docker (3.10 done): lossless on an open link, JPEG within 2.3 s at 3 Mbit/s, lossless again when the link recovers. **[v1.12]** Phase 4 has started: D4 is decided (sshj with BouncyCastle) after a spike against an SSH test container that CI now runs. **[v1.13]** The SSH service is in the core (4.3, 4.4, 4.5, 4.8 done): one connection per host with reconnects, host-key checks, key generation and import, and VNC over SSH, tested in-process on the JVM and Android and against OpenSSH in CI. **[v1.14]** The terminal emulator is done (4.6): replayed recordings of bash, vim, htop, tmux and vttest match tmux cell by cell. **[v1.15]** Terminal text layout is done (4.7), which completes phase 4 (SSH and terminal core); the Keystore-backed key storage and the screens that use all this come with the app (phase 5). **[v1.16]** Decoder fuzzing is done (3.11): Jazzer ran 10⁷ inputs on every decoder and the message parser, and the one crash it found is fixed; MT-9 is met. **[v1.17]** The Docker server matrix is complete (3.1, 3.2): the client connects to and passes against Xvnc, x11vnc (whole screen and `-clip`), x0vncserver and wayvnc on headless Sway, so milestone M2 is reached.
 
 ---
 
@@ -303,6 +303,37 @@ As of 2026-12-15:
   - Tests: 194 JVM, 135 Android host, and 102 fuzz seed replays.
   - Next: 3.1 (wayvnc on headless Sway, x11vnc `-clip`) with Docker, or the app phase once Q-8 (emulator) is answered.
 
+- **[v1.17]** As of 2026-12-25 (`/loop`, fifteenth round):
+  - CI for v1.16 was green on all three jobs. The terminal fuzz target passed 5.4 million inputs with no findings and is still running.
+  - Done: 3.1 and 3.2. Milestone M2 is reached.
+    - x11vnc `-clip`: `SERVER=x11vnc-clip` makes the X screen two monitors wide (3840×1080) and exports only the right-hand one.
+      - The test desktop is drawn on that monitor, so the X tests run unchanged; they now know the framebuffer's origin in the X screen.
+      - All 12 pass. x11vnc moves pointer positions by the clip's origin (480,400 arrives at 2400,400).
+    - wayvnc on headless Sway: a second image (Debian trixie, wayvnc 0.9.1 and neatvnc 0.9.1, Sway 1.10.1 on wlroots 0.18.2, software rendering), with two outputs, each served by its own wayvnc on its own port.
+      - `WayvncIntegrationTest`, 8 tests, checks against the compositor's own tools: `grim` for screenshots, `wl-copy` and `wl-paste` for the clipboard, and `wev`'s log for input.
+      - Passes with a password (VeNCrypt X509Plain over TLS 1.3) and with no password.
+      - What wayvnc does:
+        - Encodings: ZRLE, Tight and Raw only.
+        - Tight with a JPEG quality makes every rectangle JPEG, text included.
+        - Continuous updates and Fence: yes.
+        - QEMU scancodes: yes, and every one tried arrives as the same evdev key.
+        - Clipboard: extended UTF-8, both ways.
+        - No cursor shape.
+        - The first client after wayvnc starts gets a grey frame before the desktop.
+      - Mode B on Wayland works: two outputs are two servers on two ports, both live at once.
+      - Mode C on Wayland works for one monitor:
+        - wayvnc answers a one-screen SetDesktopSize with "forwarded" (status 4), and the new size arrives later as a change the server made.
+        - The client did not know status 4; it does now, with a unit test.
+        - Two screens are refused.
+    - The adaptive quality slideshow now follows the exported monitor.
+    - CI's VNC job runs all five servers. The full matrix and the SSH tests passed locally.
+    - Docker Desktop stopped answering partway through and needed a restart; nothing was wrong with the tests.
+  - Index v1.10: VNC-31 done, and two [VERIFY] notes in R§9 resolved (x11vnc `-clip`, wayvnc multi-output).
+  - Tests: 202 JVM (8 new, skipped unless the wayvnc server is there), 135 Android host, 102 fuzz seed replays; integration: 12 tests on each X server and 8 on wayvnc.
+  - Next:
+    - 2.2 (renderer snapshot test), the last task that needs no new hardware or answers.
+    - Otherwise everything open waits on the user: Q-5 (Mac Screen Sharing) for 3.9 and 3.14; Q-8 (emulator) for phase 5.
+
 ## Index Cross-Reference
 
 | Index phase (R§20) | Plan phases |
@@ -433,9 +464,9 @@ All work here is in the existing Python package and is phone-free. Exit: real re
 
 ## 3. Phase 3: VNC Core
 
-Milestone M2. The RFB client lives in `core` (JVM-testable). Exit: rungs C-1 and C-2 pass, MT-9 is met, and the Docker matrix is green. **[v1.16]** MT-9 is met; the matrix still lacks wayvnc (3.1).
+Milestone M2. The RFB client lives in `core` (JVM-testable). Exit: rungs C-1 and C-2 pass, MT-9 is met, and the Docker matrix is green. **[v1.16]** MT-9 is met; the matrix still lacks wayvnc (3.1). **[v1.17]** M2 is reached: the matrix has all five servers and is green in CI. Open in phase 3: 3.9 and 3.14, which need the Mac (Q-5).
 
-- [ ] **3.1 VNC server test matrix.**
+- [x] **3.1 VNC server test matrix.** **[v1.17]** Done 2026-12-25: x11vnc `-clip` (`SERVER=x11vnc-clip`) and wayvnc 0.9.1 on headless Sway 1.10 (`android/testinfra/vnc/wayvnc`) joined the matrix; CI runs all five servers.
   - Docker containers for:
     - TigerVNC Xvnc (with multi-screen and SetDesktopSize allowed),
     - x11vnc (including `-clip`),
@@ -445,7 +476,7 @@ Milestone M2. The RFB client lives in `core` (JVM-testable). Exit: rungs C-1 and
   - *Refs:* VNC-31, R§9. *Depends:* 0.3, 0.4. *Done when:* every container starts with a known desktop image and a password. `PF` · Agent
   - **[v1.4]** TigerVNC Xvnc 1.12 is in: `android/testinfra/vnc` (Debian bookworm; xterm with known text, xclock, xeyes; `SECURITY=none|vncauth`; port on 127.0.0.1 only), `run-integration.sh`, and the CI job `vnc-integration`. Still to add: x11vnc (with `-clip`), x0vncserver and wayvnc on headless Sway.
   - **[v1.5]** x11vnc 0.9.16 and x0vncserver (X0tigervnc 1.12) added to the same image (`SERVER=x11vnc|x0vncserver`); `run-integration.sh` runs all three. Still to add: x11vnc with `-clip` (a per-monitor crop, mode B-like) and wayvnc on headless Sway.
-- [ ] **3.2 Transport and handshake.**
+- [x] **3.2 Transport and handshake.** **[v1.17]** Done 2026-12-25: the client connects to every server in the matrix. wayvnc has no VNC Authentication, so it is tested with None and with a password through VeNCrypt X509Plain.
   - RFB 3.3, 3.7 and 3.8; security types None (1) and VNC Authentication (2); ServerInit; pixel-format negotiation (32-bit).
   - *Refs:* VNC-01, VNC-02. *Depends:* 3.1. *Done when:* the client connects to every server in the matrix. `PF` · Agent
   - **[v1.4]** Implemented (`RfbClient.handshake`, `Des`); versions 3.889 (Apple) and 4.x map to 3.8. Scripted-server tests cover all three versions, auth failure with the server's reason, refusal, and no supported security type; DES matches `javax.crypto` on 500 random blocks. Connects to TigerVNC with None and with VNC Authentication; a wrong password is reported. Open until the rest of the matrix (3.1) exists.
@@ -834,6 +865,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-25 | 1.17 | Done: 3.1 (x11vnc `-clip` and wayvnc on headless Sway join the Docker matrix; CI runs five servers) and 3.2 (the client connects to every server); milestone M2 reached. Client: ExtendedDesktopSize status 4 (forwarded), from wayvnc. Companion index v1.10. |
 | 2026-12-24 | 1.16 | Done: 3.11 (Jazzer: 15 coverage-guided targets, 10⁷ inputs each on every decoder, the message parser and the handshake; MT-9 met). Finding fixed: an RFB 3.3 server choosing VeNCrypt crashed the client. Hardening: tab counts in the terminal. Lint: newer-version checks informational; sshd-core 2.21.0. Companion index v1.9. |
 | 2026-12-15 | 1.15 | Done: 4.7 (terminal text layout: sizing from angular size at 1.5× 48 px/deg, layout into backgrounds, glyphs, shapes and cursor, box drawing as rectangles, see-through themes, shelf glyph atlas). Tests: eight screen sizes, exact grids from `screenFor`, all 56 recorded checkpoints laid out on four screens. Companion index v1.8. |
 | 2026-12-15 | 1.14 | Done: 4.6 (terminal emulator: own VT parser and screen model in the shared core, widths from glibc's wcwidth). Conformance: tmux recordings of bash, vim, htop, tmux and vttest (56 checkpoints) replayed on the JVM and Android; 52 match tmux cell by cell and 4 vttest screens follow xterm where tmux differs. Findings: three tmux 3.3a differences from xterm, two tmux bugs. Companion index v1.7. |

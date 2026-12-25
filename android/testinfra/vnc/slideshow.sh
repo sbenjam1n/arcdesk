@@ -2,6 +2,7 @@
 # slideshow start|stop: a different photo-like image every 300 ms over the middle of the desktop, so the
 # server always has something heavy to send (adaptive quality test, execution plan 3.10).
 set -euo pipefail
+ox=0; oy=0; [[ -f /tmp/origin ]] && read -r ox oy < /tmp/origin     # x11vnc-clip: the exported monitor (start.sh)
 case "${1:-start}" in
   start)
     if [[ ! -f /tmp/slide5.xwd ]]; then
@@ -12,8 +13,8 @@ case "${1:-start}" in
       done
     fi
     # each new window maps on top of the last, then the last one goes
-    nohup bash -c 'old=""; while true; do for i in 0 1 2 3 4 5; do
-        xwud -noclick -in /tmp/slide$i.xwd -geometry +700+200 & new=$!
+    ox=$ox oy=$oy nohup bash -c 'old=""; while true; do for i in 0 1 2 3 4 5; do
+        xwud -noclick -in /tmp/slide$i.xwd -geometry +$((ox + 700))+$((oy + 200)) & new=$!
         sleep 0.3; [[ -n "$old" ]] && kill "$old" 2>/dev/null; old=$new
       done; done' >/dev/null 2>&1 &
     echo $! > /tmp/slideshow.pid ;;

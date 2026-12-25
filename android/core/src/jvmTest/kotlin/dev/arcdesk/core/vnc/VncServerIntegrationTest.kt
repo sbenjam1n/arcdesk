@@ -19,8 +19,11 @@ import kotlin.test.fail
 /**
  * Against real VNC servers from android/testinfra/vnc (TigerVNC Xvnc, x11vnc, x0vncserver). Skipped
  * unless ARCDESK_VNC_SERVER=host:port is set; run them with android/testinfra/vnc/run-integration.sh.
+ * wayvnc has its own tests ([WayvncIntegrationTest]).
  *
- * ARCDESK_VNC_KIND names the server (xvnc, x11vnc, x0vncserver), which decides what is expected of it.
+ * ARCDESK_VNC_KIND names the server (xvnc, x11vnc, x11vnc-clip, x0vncserver), which decides what is
+ * expected of it. x11vnc-clip is x11vnc exporting one monitor of a wider X screen: the framebuffer's
+ * origin is at ARCDESK_VNC_ORIGIN ("x,y") in the X screen, where the X tools work.
  * ARCDESK_VNC_EXEC is a command prefix that runs a command inside the server's container (where
  * DISPLAY=:1), for example "docker exec NAME"; without it, the tests that look inside are skipped.
  *
@@ -29,10 +32,21 @@ import kotlin.test.fail
  * Task 3.8: pointer, buttons, wheel and typed text arrive in the X server as sent.
  */
 class VncServerIntegrationTest {
-    private val server = System.getenv("ARCDESK_VNC_SERVER")
+    private val server = System.getenv("ARCDESK_VNC_SERVER")?.takeIf { System.getenv("ARCDESK_VNC_KIND") != "wayvnc" }
     private val password = System.getenv("VNC_PASSWORD")
     private val kind = System.getenv("ARCDESK_VNC_KIND") ?: "xvnc"
+    /** The server the expectations come from: a clipped x11vnc is still x11vnc. */
+    private val base = kind.removeSuffix("-clip")
     private val exec = System.getenv("ARCDESK_VNC_EXEC")
+    /** Where the framebuffer's (0, 0) is in the X screen. */
+    private val ox: Int
+    private val oy: Int
+    init {
+        val o = System.getenv("ARCDESK_VNC_ORIGIN")?.takeIf { it.isNotBlank() }?.split(",")?.map { it.trim().toInt() } ?: listOf(0, 0)
+        ox = o[0]; oy = o[1]
+    }
+    /** An X screen position for a framebuffer position, as xdotool takes it: "x y". */
+    private fun xy(x: Int, y: Int) = "${x + ox} ${y + oy}"
 
     /** Encodings each server sends when asked for them alone (the first is the reference). */
     private val serverEncodings = mapOf(
@@ -40,12 +54,12 @@ class VncServerIntegrationTest {
         "x0vncserver" to listOf(Encoding.ZRLE, Encoding.TIGHT, Encoding.HEXTILE, Encoding.RAW),
         "x11vnc" to listOf(Encoding.ZRLE, Encoding.TIGHT, Encoding.HEXTILE, Encoding.ZLIB, Encoding.RAW),
     )
-    private val canSetLayout = kind == "xvnc"
+    private val canSetLayout = base == "xvnc"
     /** x11vnc passes X buttons 1–5 only, so there is no horizontal wheel (6, 7) through it. */
-    private val wheelButtons = if (kind == "x11vnc") listOf(4, 5) else listOf(4, 5, 6, 7)
-    private val detectsWindowCopies = kind == "xvnc"
+    private val wheelButtons = if (base == "x11vnc") listOf(4, 5) else listOf(4, 5, 6, 7)
+    private val detectsWindowCopies = base == "xvnc"
     /** TigerVNC uses JPEG only for photo-like areas; x11vnc also uses it for anti-aliased text. */
-    private val jpegOnlyForPhotos = kind != "x11vnc"
+    private val jpegOnlyForPhotos = base != "x11vnc"
 
     // xclock redraws every second and xeyes follows the pointer; the rest of the test desktop is static
     private val dynamic = listOf(Rect(1490, 690, 285, 285), Rect(1590, 90, 230, 175))
@@ -121,8 +135,9 @@ class VncServerIntegrationTest {
         }
     }
 
-    private fun serverScreenshot() = ImageIO.read(ByteArrayInputStream(inServer("xwd -root -silent | xwdtopnm 2>/dev/null | pnmtopng")))
-        ?: error("server screenshot produced no image")
+    /** The X screen's own picture, from the framebuffer's origin on. */
+    private fun serverScreenshot() = (ImageIO.read(ByteArrayInputStream(inServer("xwd -root -silent | xwdtopnm 2>/dev/null | pnmtopng")))
+        ?: error("server screenshot produced no image")).let { if (ox == 0 && oy == 0) it else it.getSubimage(ox, oy, it.width - ox, it.height - oy) }
 
     private fun assertMatchesServerScreenshot(c: RfbClient) {
         val img = serverScreenshot()
@@ -145,7 +160,7 @@ class VncServerIntegrationTest {
         val c = connect()
         assertEquals(1920, c.fb.width)
         assertTrue((c.encodingsSeen[Encoding.ZRLE] ?: 0) > 0, "$kind: expected ZRLE, saw ${c.encodingsSeen}")
-        if (kind == "xvnc") {
+        if (base == "xvnc") {
             val cur = c.fb.cursor
             assertTrue(cur != null && cur.w in 1..64 && cur.h in 1..64, "expected a cursor shape from Xvnc, got $cur")
         }
@@ -176,14 +191,14 @@ class VncServerIntegrationTest {
         for (enc in listOf(Encoding.CURSOR, Encoding.X_CURSOR, Encoding.CURSOR_WITH_ALPHA)) {
             val c = connect(cursorEncodings = listOf(enc))
             // x0vncserver sends a shape only when the cursor changes while a client is connected: pass over the xterm and back
-            inServer("xdotool mousemove 480 400; sleep 0.3; xdotool mousemove 1000 800")
+            inServer("xdotool mousemove ${xy(480, 400)}; sleep 0.3; xdotool mousemove ${xy(1000, 800)}")
             follow(c, 1000)
             val shape = c.fb.cursor
             if ((c.encodingsSeen[enc] ?: 0) > 0 && shape != null) shapes[enc] = shape
             println("$kind: offered only ${Encoding.name(enc)}: shape ${shape?.let { "${it.w}x${it.h} hotspot ${it.hotX},${it.hotY}" }}")
             c.close()
         }
-        assertEquals(cursorEncodingsUsed.getValue(kind).toSet(), shapes.keys, "$kind: cursor encodings that delivered a shape")
+        assertEquals(cursorEncodingsUsed.getValue(base).toSet(), shapes.keys, "$kind: cursor encodings that delivered a shape")
         val rich = shapes[Encoding.CURSOR] ?: return
         for ((enc, s) in shapes) {
             // the pointer rests on the root window, whose cursor is two-coloured, so all three must agree exactly
@@ -203,7 +218,7 @@ class VncServerIntegrationTest {
     @Test fun scancodesArriveAsTheSameKeys() {
         if (server == null || exec == null) return
         val c = connect()
-        assertEquals(qemuKeys.getValue(kind), c.qemuKeysSupported, "$kind: QEMU extended key events")
+        assertEquals(qemuKeys.getValue(base), c.qemuKeysSupported, "$kind: QEMU extended key events")
         if (!c.qemuKeysSupported) { c.close(); return }
         c.pointer(1000, 800, 0)                               // over the bare root window: the keys reach no client
         val xi = ProcessBuilder("sh", "-c", "$exec sh -c ${quote("timeout 6 stdbuf -oL xinput test-xi2 --root")}")
@@ -233,7 +248,7 @@ class VncServerIntegrationTest {
         val events = LinkedBlockingQueue<ServerEvent>()
         val reader = thread(isDaemon = true) { try { while (true) events.add(c.readMessage()) } catch (_: Exception) {} }
         val n = Random.nextInt(1000, 9999)
-        when (kind) {
+        when (base) {
             "xvnc" -> {
                 val toServer = "ArcDesk ✓ 世界 🎉 $n\nsecond line"
                 c.cutText(toServer)                       // notify; Xvnc asks for the text when xclip reads it
@@ -282,7 +297,7 @@ class VncServerIntegrationTest {
 
     @Test fun everyEncodingTheServerOffersDecodesTheSamePixels() {
         if (server == null) return
-        val encodings = serverEncodings.getValue(kind)
+        val encodings = serverEncodings.getValue(base)
         // Tight twice: default effort, then compression level 9 (which changes the methods some servers pick)
         for ((enc, level) in encodings.drop(1).map { it to null } + (Encoding.TIGHT to 9)) {
             // A decoding error shows up every time; something on screen changing between the two
@@ -353,7 +368,7 @@ class VncServerIntegrationTest {
     @Test fun continuousUpdatesWithoutRequests() {
         if (server == null) return
         val c = connect()
-        if (kind == "x11vnc") { println("x11vnc: continuous updates supported = ${c.continuousUpdatesSupported}"); c.close(); return }
+        if (base == "x11vnc") { println("$kind: continuous updates supported = ${c.continuousUpdatesSupported}"); c.close(); return }
         assertTrue(c.continuousUpdatesSupported, "$kind did not offer continuous updates")
         c.enableContinuousUpdates()
         fun readFor(ms: Long): Int {
@@ -368,11 +383,11 @@ class VncServerIntegrationTest {
         assertTrue(ticks >= 2, "$kind: only $ticks updates in 2.5 s with continuous updates on")
         if (exec != null) {
             try {
-                inServer("xdotool search --class xterm windowmove 200 140")
+                inServer("xdotool search --class xterm windowmove ${xy(200, 140)}")
                 readFor(1500)
                 assertMatchesServerScreenshot(c)
             } finally {
-                inServer("xdotool search --class xterm windowmove 60 60")
+                inServer("xdotool search --class xterm windowmove ${xy(60, 60)}")
             }
         }
         c.pingFence()
@@ -393,7 +408,7 @@ class VncServerIntegrationTest {
      * restored. Xvnc covers servers with continuous updates and fences, x11vnc those without either.
      */
     @Test fun adaptiveQualityFollowsAShapedLink() {
-        if (server == null || exec == null || kind == "x0vncserver") return
+        if (server == null || exec == null || base == "x0vncserver") return
         if (inServer("tc qdisc show dev eth0 >/dev/null 2>&1 && echo ok").decodeToString().trim() != "ok") {
             println("$kind: adaptive quality skipped: no tc in the container (it needs iproute2 and NET_ADMIN)"); return
         }
@@ -448,7 +463,7 @@ class VncServerIntegrationTest {
         val c = connect()
         val before = c.encodingsSeen[Encoding.COPY_RECT] ?: 0
         try {
-            inServer("xdotool search --class xterm windowmove 200 140")
+            inServer("xdotool search --class xterm windowmove ${xy(200, 140)}")
             val end = System.currentTimeMillis() + 8000
             c.requestUpdate()
             while ((c.encodingsSeen[Encoding.COPY_RECT] ?: 0) == before) {
@@ -458,7 +473,7 @@ class VncServerIntegrationTest {
             follow(c, 1500)
             assertMatchesServerScreenshot(c)
         } finally {
-            inServer("xdotool search --class xterm windowmove 60 60")
+            inServer("xdotool search --class xterm windowmove ${xy(60, 60)}")
         }
         c.close()
     }
@@ -485,14 +500,15 @@ class VncServerIntegrationTest {
 
         // pointer position
         c.pointer(480, 400, 0)
-        eventually(c, "pointer at 480,400") { String(inServer("xdotool getmouselocation")).startsWith("x:480 y:400") }
+        // (x11vnc-clip: the X server sees it moved by the clip's origin)
+        eventually(c, "pointer at 480,400") { String(inServer("xdotool getmouselocation")).startsWith("x:${480 + ox} y:${400 + oy}") }
 
         // typed text reaches the xterm under the pointer, which writes it to /tmp/typed
         val text = "Hello, ArcDesk ${Random.nextInt(1000, 9999)}! (#1 & \"2\")"
         assertEquals(text.length + 1, c.typeText(text + "\n"))
         eventually(c, "typed text in the xterm") { text in String(inServer("cat /tmp/typed")) }
         // bare keysyms, with the server adding Shift itself (x0vncserver 1.12 drops characters instead)
-        if (kind != "x0vncserver") {
+        if (base != "x0vncserver") {
             val bare = "Bare Keysyms ${Random.nextInt(1000, 9999)}! (#1 & \"2\")"
             c.typeText(bare + "\n", shiftHint = false)
             eventually(c, "bare-keysym text in the xterm") { bare in String(inServer("cat /tmp/typed")) }

@@ -31,9 +31,13 @@ sealed interface ServerEvent {
     data object ColourMap : ServerEvent
 }
 
-/** Result of a client SetDesktopSize request, reported through ExtendedDesktopSize. */
+/**
+ * Result of a client SetDesktopSize request, reported through ExtendedDesktopSize. FORWARDED: the
+ * server passed the request on (wayvnc, to the compositor); if it is granted, the new size arrives
+ * later as a change the server made (reason 0).
+ */
 enum class DesktopSizeStatus(val code: Int) {
-    OK(0), PROHIBITED(1), OUT_OF_RESOURCES(2), INVALID_LAYOUT(3), UNKNOWN(-1);
+    OK(0), PROHIBITED(1), OUT_OF_RESOURCES(2), INVALID_LAYOUT(3), FORWARDED(4), UNKNOWN(-1);
     companion object { fun of(c: Int) = entries.firstOrNull { it.code == c } ?: UNKNOWN }
 }
 

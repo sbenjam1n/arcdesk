@@ -1,6 +1,6 @@
 # ArcDesk for Android: Implementation Index
 
-Index Version: 1.9
+Index Version: 1.10
 Created: 2026-12-14
 Updated: 2026-12-15
 Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest.
@@ -401,7 +401,7 @@ Each remote monitor should become its own floating screen, placed to match the r
 ### 8.11 Testing
 
 - **VNC-30** Fuzz every decoder with malformed rectangles and streams. **[v1.9]** Done (execution plan 3.11): Jazzer, coverage-guided, 10⁷ inputs on each of 14 targets (every decoder, the message parser, the handshake). It found one crash, an RFB 3.3 server choosing VeNCrypt, which is now refused.
-- **VNC-31** Docker test matrix, reusing the `tests/linux` approach: TigerVNC Xvnc (including multi-screen SetDesktopSize), x11vnc, x0vncserver and wayvnc on headless Sway.
+- **VNC-31** Docker test matrix, reusing the `tests/linux` approach: TigerVNC Xvnc (including multi-screen SetDesktopSize), x11vnc, x0vncserver and wayvnc on headless Sway. **[v1.10]** Done (execution plan 3.1): five servers in CI, adding x11vnc `-clip` (one monitor of a two-monitor X screen) and wayvnc 0.9.1 on Sway 1.10 with two outputs. Findings are in `android/testinfra/vnc/README.md`.
 - **VNC-32** Recorded RFB sessions as replayable fixtures for unit tests.
 - **VNC-33** Manual matrix: macOS Screen Sharing (VNC password and ARD user login, per-display ports), Windows TightVNC/UltraVNC, Raspberry Pi.
 
@@ -410,9 +410,9 @@ Each remote monitor should become its own floating screen, placed to match the r
 | Host | Server | Notes |
 |---|---|---|
 | macOS | built-in Screen Sharing (System Settings → General → Sharing) | User-account login uses ARD auth (VNC-03). A plain VNC password is an option ("VNC viewers may control screen with password"). Per-display ports 5900+ (Mode B). Single-display-control reports [VERIFY]. |
-| Linux X11, existing session | TigerVNC `x0vncserver`, `x11vnc` | `x11vnc -clip WxH+X+Y` can export just one region, such as one xrandr virtual monitor. [VERIFY x0vncserver's region option.] |
+| Linux X11, existing session | TigerVNC `x0vncserver`, `x11vnc` | `x11vnc -clip WxH+X+Y` can export just one region, such as one xrandr virtual monitor. **[v1.10]** Verified with x11vnc 0.9.16: the client sees only the clipped monitor, and pointer positions are moved by the clip's origin. [VERIFY x0vncserver's region option.] |
 | Linux, headless virtual desktops | TigerVNC `Xvnc` / `vncserver` | Best match for Modes A and C: server-side multi-screen layouts on request. Stock mode lists top out at 1920×1200 per a user-list report [VERIFY], so custom modes may be needed. |
-| Linux Wayland, wlroots (Sway, Hyprland) | `wayvnc` | per-output capture [VERIFY multi-output] |
+| Linux Wayland, wlroots (Sway, Hyprland) | `wayvnc` | per-output capture ~~[VERIFY multi-output]~~ **[v1.10]** Verified with wayvnc 0.9.1 on Sway 1.10: one output per server, so several outputs are several wayvnc instances on several ports (mode B). A one-screen SetDesktopSize is forwarded to the compositor and resizes the output (mode C, one monitor); two screens are refused. A password needs TLS (VeNCrypt X509Plain, user and password). No cursor shape. |
 | Linux Wayland, GNOME / KDE | GNOME Remote Desktop, KDE `krfb` | GNOME now favours RDP [VERIFY its VNC status]; RDP comes in phase 7 |
 | Windows | TightVNC, UltraVNC, TigerVNC server | RealVNC Server may require RA2 (unsupported, R7) |
 | Raspberry Pi OS | `wayvnc` (Wayland) or RealVNC | [VERIFY defaults] |
@@ -683,7 +683,7 @@ All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
 
 ### Phase 2: VNC (first-class)
 
-- [ ] Handshakes (VNC-01); security None and VNC Auth (VNC-02).
+- [x] Handshakes (VNC-01); security None and VNC Auth (VNC-02). **[v1.10]** Every server in the matrix connects (execution plan 3.2); wayvnc with None, or with a password through VeNCrypt X509Plain.
 - [ ] Encodings (VNC-10, VNC-11); pseudo-encodings (VNC-20 to VNC-25).
 - [ ] Multi-monitor modes A, B and C (section 8.4); placement seeded from the remote layout.
 - [ ] Resolution negotiation (section 8.5).
@@ -691,7 +691,7 @@ All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
 - [ ] ARD auth (VNC-03) and VeNCrypt (VNC-04).
 - [ ] Saved hosts, mDNS discovery, Wake-on-LAN, auto-reconnect (section 8.9).
 - [ ] Adaptive quality and status metrics (section 8.6).
-- [ ] Test matrix and fuzzing (VNC-30 to VNC-33). **[v1.9]** Fuzzing (VNC-30) is done; the wayvnc part of the matrix (VNC-31) remains.
+- [ ] Test matrix and fuzzing (VNC-30 to VNC-33). **[v1.9]** Fuzzing (VNC-30) is done; the wayvnc part of the matrix (VNC-31) remains. **[v1.10]** The Docker matrix (VNC-31) is done. The manual matrix (VNC-33: macOS, Windows, Raspberry Pi) remains.
 - [ ] Gaze focus and trackpad routing (section 15), needed to make multi-screen VNC usable.
 
 ### Phase 3: SSH
@@ -1075,6 +1075,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-25 | 1.10 | VNC-31 done (x11vnc `-clip` and wayvnc on headless Sway added to the Docker matrix); VNC-01/02 checklist item done; R§9 x11vnc `-clip` and wayvnc multi-output verified. |
 | 2026-12-24 | 1.9 | VNC-30 done (Jazzer, 10⁷ inputs per target, one crash found and fixed); R12 notes. |
 | 2026-12-15 | 1.8 | SSH-03: text layout built (execution plan 4.7): texture at 1.5× 48 px/deg, 0.45° lines by default, box drawing as rectangles, shelf atlas. SSH-04: see-through, dark-grey and opaque themes. |
 | 2026-12-15 | 1.7 | SSH-02: the terminal emulator is built (execution plan 4.6), with character widths from glibc and recordings of real programs in tmux as its conformance test; it follows xterm where tmux differs. |

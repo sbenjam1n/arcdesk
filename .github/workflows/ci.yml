@@ -72,7 +72,7 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v6
-      - name: Integration tests vs Xvnc, x11vnc, x0vncserver (execution plan 3.1, 3.8; rungs C-1/C-2)
+      - name: Integration tests vs Xvnc, x11vnc (whole and -clip), x0vncserver, wayvnc on Sway (execution plan 3.1, 3.8; rungs C-1/C-2)
         run: android/testinfra/vnc/run-integration.sh
       - name: SSH service against OpenSSH (execution plan 4.3, 4.4, 4.5, 4.8)
         run: android/testinfra/ssh/run-ssh-tests.sh

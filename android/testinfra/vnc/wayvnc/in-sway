@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# Run a command with Sway's environment (docker exec gives none of it): in-sway swaymsg -t get_tree
+export SWAYSOCK="$(ls "$XDG_RUNTIME_DIR"/sway-ipc.*.sock 2>/dev/null | head -1)"
+exec "$@"

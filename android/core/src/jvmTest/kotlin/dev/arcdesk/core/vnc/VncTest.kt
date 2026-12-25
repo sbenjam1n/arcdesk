@@ -198,6 +198,9 @@ class DecoderTest {
         srv.update(1).rectHeader(0, 0, 800, 600, Encoding.DESKTOP_SIZE)
         // a refused SetDesktopSize (reason 1 = this client, status 3 = invalid layout)
         srv.update(1).rectHeader(1, 3, 800, 600, Encoding.EXTENDED_DESKTOP_SIZE).u8(1).pad(3).s32(1).u16(0).u16(0).u16(800).u16(600).s32(0)
+        // forwarded (status 4, wayvnc), then the server's own change (reason 0) when the compositor grants it
+        srv.update(1).rectHeader(1, 4, 800, 600, Encoding.EXTENDED_DESKTOP_SIZE).u8(1).pad(3).s32(1).u16(0).u16(0).u16(800).u16(600).s32(0)
+        srv.update(1).rectHeader(0, 0, 1024, 768, Encoding.EXTENDED_DESKTOP_SIZE).u8(1).pad(3).s32(1).u16(0).u16(0).u16(1024).u16(768).s32(0)
         val (c, t) = connected(srv)
         val e1 = c.readMessage() as ServerEvent.Update
         assertTrue(e1.resized && e1.cursorChanged)
@@ -211,6 +214,11 @@ class DecoderTest {
         assertEquals(listOf(RemoteScreen(0, 0, 0, 800, 600)), c.fb.screens)
         assertEquals(false, (c.readMessage() as ServerEvent.Update).resized)
         assertEquals(DesktopSizeStatus.INVALID_LAYOUT, c.lastResizeStatus)
+        assertEquals(false, (c.readMessage() as ServerEvent.Update).resized)
+        assertEquals(DesktopSizeStatus.FORWARDED, c.lastResizeStatus)
+        assertTrue((c.readMessage() as ServerEvent.Update).resized)
+        assertEquals(1024 to 768, c.fb.width to c.fb.height)
+        assertEquals(DesktopSizeStatus.FORWARDED, c.lastResizeStatus)          // a server change is not an answer
         assertTrue(Encoding.EXTENDED_DESKTOP_SIZE in c.serverSupports)
         assertTrue(t.consumedAll)
     }
