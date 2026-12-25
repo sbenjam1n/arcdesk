@@ -14,7 +14,20 @@ plugins {
 kotlin {
     jvmToolchain(17)
     compilerOptions { freeCompilerArgs.add("-Xexpect-actual-classes") }   // expect/actual classes are Beta (KT-61573)
-    jvm()
+    jvm {
+        // Coverage-guided fuzzing (execution plan 3.11): its own compilation, with the test helpers
+        // (encoders, fixtures) in view, run on the JUnit Platform that Jazzer needs. See jvmFuzz below.
+        compilations.create("fuzz") {
+            associateWith(this@jvm.compilations.getByName("test"))
+            defaultSourceSet.dependencies {
+                implementation("com.code-intelligence:jazzer-junit:0.30.0")
+                implementation("org.junit.jupiter:junit-jupiter-api:5.14.5")
+                implementation("org.junit.jupiter:junit-jupiter-params:5.14.5")
+                runtimeOnly("org.junit.jupiter:junit-jupiter-engine:5.14.5")
+                runtimeOnly("org.junit.platform:junit-platform-launcher:1.14.5")
+            }
+        }
+    }
     android {
         namespace = "dev.arcdesk.core"
         compileSdk = 37
@@ -49,7 +62,7 @@ kotlin {
         }
         // an in-process SSH server for the SSH tests (test only)
         getByName("javaTest").dependencies {
-            implementation("org.apache.sshd:sshd-core:2.20.1")
+            implementation("org.apache.sshd:sshd-core:2.21.0")
         }
         getByName("androidHostTest").dependencies {
             implementation("junit:junit:4.13.2")
@@ -76,6 +89,34 @@ tasks.register<JavaExec>("vncShot") {
     args((providers.gradleProperty("args").orNull ?: "").split(" ").filter { it.isNotBlank() })
 }
 
+// Jazzer fuzz tests (execution plan 3.11, MT-9). By default they replay their seeds and any saved
+// findings, which is quick and part of `check`. To fuzz one target with coverage guidance:
+//   JAZZER_FUZZ=1 ./gradlew :core:jvmFuzz --tests 'dev.arcdesk.core.fuzz.DecoderFuzz.hextile'
+// (one target per run; each stops after 10⁷ inputs or 3 hours). Findings are saved as crash-* files.
+val fuzzCompilation = kotlin.jvm().compilations.getByName("fuzz")
+val jvmFuzz = tasks.register<Test>("jvmFuzz") {
+    group = "verification"
+    description = "Jazzer fuzz tests: replays seeds and findings, or fuzzes with JAZZER_FUZZ=1"
+    testClassesDirs = fuzzCompilation.output.classesDirs
+    classpath = files(fuzzCompilation.output.allOutputs, fuzzCompilation.runtimeDependencyFiles)
+    useJUnitPlatform()
+    systemProperty("jazzer.instrument", "dev.arcdesk.**")
+    providers.gradleProperty("fuzz.duration").orNull?.let { systemProperty("jazzer.max_duration", it) }   // e.g. -Pfuzz.duration=10m
+    inputs.property("fuzzing", providers.environmentVariable("JAZZER_FUZZ").orElse(""))
+    outputs.upToDateWhen { false }
+    maxHeapSize = "2g"
+}
+tasks.named("check") { dependsOn(jvmFuzz) }
+// For testinfra/fuzz/run-fuzz.sh: the fuzz classpath and the JDK to run it with.
+tasks.register("fuzzClasspath") {
+    val out = layout.buildDirectory.file("fuzz/classpath.txt")
+    val cp = files(fuzzCompilation.output.allOutputs, fuzzCompilation.runtimeDependencyFiles)
+    val java = javaToolchains.launcherFor { languageVersion.set(JavaLanguageVersion.of(17)) }.map { it.executablePath.asFile.absolutePath }
+    dependsOn(fuzzCompilation.compileTaskProvider)
+    outputs.file(out)
+    doLast { out.get().asFile.writeText(java.get() + "\n" + cp.files.joinToString(File.pathSeparator) + "\n") }
+}
+
 // Full stack traces for repeated exceptions, so fuzzing failures always name the line (3.11).
 tasks.withType<Test>().configureEach { jvmArgs("-XX:-OmitStackTraceInFastThrow") }
 
@@ -83,4 +124,5 @@ lint {
     // TrulyRandom is about the SecureRandom flaw of Android 4.3 and older (minSdk is 29). It checks
     // bytecode, so Kotlin's @Suppress cannot reach it.
     disable += "TrulyRandom"
+    informational += "NewerVersionAvailable"         // see the app's lint block
 }

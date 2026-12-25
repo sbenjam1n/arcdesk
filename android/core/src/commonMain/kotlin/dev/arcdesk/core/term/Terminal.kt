@@ -208,7 +208,7 @@ class Terminal(
 
     private fun tabForward(n: Int) {
         pendingWrap = false
-        repeat(n) {
+        repeat(n.coerceAtMost(cols)) {                 // more tabs than columns go nowhere further (and 99,999 would be a cheap stall)
             var x = cursorX + 1
             while (x < cols - 1 && !tabs[x]) x++
             cursorX = x.coerceAtMost(cols - 1)
@@ -217,7 +217,7 @@ class Terminal(
 
     private fun tabBackward(n: Int) {
         pendingWrap = false
-        repeat(n) {
+        repeat(n.coerceAtMost(cols)) {
             var x = cursorX - 1
             while (x > 0 && !tabs[x]) x--
             cursorX = x.coerceAtLeast(0)

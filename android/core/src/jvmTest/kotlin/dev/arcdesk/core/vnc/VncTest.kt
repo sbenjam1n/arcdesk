@@ -77,6 +77,15 @@ class HandshakeTest {
         assertContentEquals(Des.vncResponse("hunter2", challenge), sent.copyOfRange(12, 28))
     }
 
+    /** Found by fuzzing (3.11): an RFB 3.3 server that picks VeNCrypt, or any type 3.3 lacks, crashed the client with an NPE. */
+    @Test fun rfb33ServerPickingATypeItDoesNotHaveIsRefused() {
+        for (type in listOf(SecurityType.VENCRYPT, 5, 16, 0x7FFFFFFF)) {
+            val srv = Srv().bytes("RFB 003.003\n".toByteArray()).s32(type).bytes(ByteArray(64))
+            val e = assertFailsWith<RfbException> { RfbClient(ScriptedTransport(srv.toByteArray()), password = { "x" }).handshake() }
+            assertTrue("security type $type" in e.message!!, e.message)
+        }
+    }
+
     @Test fun failuresCarryTheServersReason() {
         val bad = Srv().bytes("RFB 003.008\n".toByteArray()).u8(1).u8(SecurityType.VNC_AUTH).bytes(ByteArray(16)).s32(1).str("wrong password")
         val e = assertFailsWith<RfbException> { RfbClient(ScriptedTransport(bad.toByteArray()), password = { "x" }).handshake() }

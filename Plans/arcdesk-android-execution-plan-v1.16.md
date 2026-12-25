@@ -1,9 +1,9 @@
 # ArcDesk for Android: Execution Plan
 
-Index Version: 1.15
+Index Version: 1.16
 Created: 2026-12-15
-Companion index: ~~`Plans/arcdesk-android-implementation-v1.4.md`~~ ~~**[v1.12]** `Plans/arcdesk-android-implementation-v1.5.md` (D4 decided)~~ ~~**[v1.13]** `Plans/arcdesk-android-implementation-v1.6.md` (SSH notes; post-quantum correction)~~ ~~**[v1.14]** `Plans/arcdesk-android-implementation-v1.7.md` (SSH-02 built)~~ **[v1.15]** `Plans/arcdesk-android-implementation-v1.8.md` (SSH-03, SSH-04 layout and themes) **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
-Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9). **[v1.9]** Every pseudo-encoding and input path in the plan is done and exercised against real servers (3.6, 3.8 done), including Unicode clipboard and keyboard scancodes. **[v1.10]** Phase 0 is done: the core builds for Android too, a placeholder app builds an APK, and CI runs the Android host tests (Robolectric) and lint. **[v1.11]** Adaptive quality works on a link shaped in Docker (3.10 done): lossless on an open link, JPEG within 2.3 s at 3 Mbit/s, lossless again when the link recovers. **[v1.12]** Phase 4 has started: D4 is decided (sshj with BouncyCastle) after a spike against an SSH test container that CI now runs. **[v1.13]** The SSH service is in the core (4.3, 4.4, 4.5, 4.8 done): one connection per host with reconnects, host-key checks, key generation and import, and VNC over SSH, tested in-process on the JVM and Android and against OpenSSH in CI. **[v1.14]** The terminal emulator is done (4.6): replayed recordings of bash, vim, htop, tmux and vttest match tmux cell by cell. **[v1.15]** Terminal text layout is done (4.7), which completes phase 4 (SSH and terminal core); the Keystore-backed key storage and the screens that use all this come with the app (phase 5).
+Companion index: ~~`Plans/arcdesk-android-implementation-v1.4.md`~~ ~~**[v1.12]** `Plans/arcdesk-android-implementation-v1.5.md` (D4 decided)~~ ~~**[v1.13]** `Plans/arcdesk-android-implementation-v1.6.md` (SSH notes; post-quantum correction)~~ ~~**[v1.14]** `Plans/arcdesk-android-implementation-v1.7.md` (SSH-02 built)~~ ~~**[v1.15]** `Plans/arcdesk-android-implementation-v1.8.md` (SSH-03, SSH-04 layout and themes)~~ **[v1.16]** `Plans/arcdesk-android-implementation-v1.9.md` (VNC-30 done) **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
+Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9). **[v1.9]** Every pseudo-encoding and input path in the plan is done and exercised against real servers (3.6, 3.8 done), including Unicode clipboard and keyboard scancodes. **[v1.10]** Phase 0 is done: the core builds for Android too, a placeholder app builds an APK, and CI runs the Android host tests (Robolectric) and lint. **[v1.11]** Adaptive quality works on a link shaped in Docker (3.10 done): lossless on an open link, JPEG within 2.3 s at 3 Mbit/s, lossless again when the link recovers. **[v1.12]** Phase 4 has started: D4 is decided (sshj with BouncyCastle) after a spike against an SSH test container that CI now runs. **[v1.13]** The SSH service is in the core (4.3, 4.4, 4.5, 4.8 done): one connection per host with reconnects, host-key checks, key generation and import, and VNC over SSH, tested in-process on the JVM and Android and against OpenSSH in CI. **[v1.14]** The terminal emulator is done (4.6): replayed recordings of bash, vim, htop, tmux and vttest match tmux cell by cell. **[v1.15]** Terminal text layout is done (4.7), which completes phase 4 (SSH and terminal core); the Keystore-backed key storage and the screens that use all this come with the app (phase 5). **[v1.16]** Decoder fuzzing is done (3.11): Jazzer ran 10⁷ inputs on every decoder and the message parser, and the one crash it found is fixed; MT-9 is met.
 
 ---
 
@@ -275,6 +275,34 @@ As of 2026-12-15:
   - Phase 4 is complete: all eight tasks done.
   - Next: 3.11 (Jazzer fuzzing), or the app phase once Q-8 (emulator) is answered; 5.7 draws this layout with GL.
 
+- **[v1.16]** As of 2026-12-24 (`/loop`, fourteenth round):
+  - CI for v1.15 was green on all three jobs.
+  - Done: 3.11, coverage-guided fuzzing with Jazzer 0.30.0 (Apache-2.0, as recorded in 0.2). MT-9 is met.
+    - Setup: a `fuzz` compilation of the JVM target (`android/core/src/jvmFuzz`) that sees the test encoders, run on the JUnit Platform by its own `jvmFuzz` task.
+      - `check` replays every target's seeds: 102 inputs, from valid encodings made by the test encoders.
+      - `testinfra/fuzz/run-fuzz.sh` fuzzes the targets in parallel, one JVM each.
+    - Targets:
+      - Raw, CopyRect, Hextile, TRLE and the three cursor decoders.
+      - ZRLE twice: as sent, and with the harness compressing the fuzzed bytes (the fuzzer cannot see inside native zlib). Zlib with the harness compressing.
+      - Tight as sent, and Tight with the harness wrapping fuzzer-chosen control bytes, filters, palettes and data the way a server does.
+      - The message parser after a fixed handshake, and the handshake itself.
+      - The terminal and its layout, since SSH output is untrusted too.
+    - Results (10⁷ inputs each, on a 12-core Mac, 5 at a time):
+      - Under 4 minutes: Raw, CopyRect, Tight and the cursors.
+      - About 8 minutes: Hextile and TRLE.
+      - 9 to 23 minutes: ZRLE (both versions), Zlib, structured Tight, the message parser and the handshake.
+      - No findings except one.
+    - Finding: within 151,000 inputs, the handshake target found that an RFB 3.3 server choosing VeNCrypt, which RFB 3.3 does not have, crashed the client with a NullPointerException (no TLS configured).
+      - RFB 3.3 servers may now choose only None or VNC authentication, and a VeNCrypt choice without TLS is an RfbException.
+      - Covered by a unit test (`HandshakeTest`) and by the crash input, which `check` replays.
+    - Terminal: tab counts (CSI I and Z, up to 99,999) looped that many times, a cheap stall; they now stop at one pass across the line (test added). The terminal target's run was at 814,000 inputs at about 1,450 a second when this was written, with no findings; its result goes in the next snapshot.
+    - Harness bugs found along the way:
+      - The structured Tight target leaked native zlib memory (6 GB resident, about 1,000 inputs a second). Fixed: it runs at 18,000.
+      - libFuzzer saves the input in progress when a fuzzer is stopped. The files it left are not findings; each was replayed clean and deleted.
+  - Lint: "newer version available" is now informational. Two releases since round 11 (JUnit 6, sshd-core 2.21.0) had started failing `check`. sshd-core (test only) moved to 2.21.0; JUnit stays on 5 because Jazzer is built for it.
+  - Tests: 194 JVM, 135 Android host, and 102 fuzz seed replays.
+  - Next: 3.1 (wayvnc on headless Sway, x11vnc `-clip`) with Docker, or the app phase once Q-8 (emulator) is answered.
+
 ## Index Cross-Reference
 
 | Index phase (R§20) | Plan phases |
@@ -405,7 +433,7 @@ All work here is in the existing Python package and is phone-free. Exit: real re
 
 ## 3. Phase 3: VNC Core
 
-Milestone M2. The RFB client lives in `core` (JVM-testable). Exit: rungs C-1 and C-2 pass, MT-9 is met, and the Docker matrix is green.
+Milestone M2. The RFB client lives in `core` (JVM-testable). Exit: rungs C-1 and C-2 pass, MT-9 is met, and the Docker matrix is green. **[v1.16]** MT-9 is met; the matrix still lacks wayvnc (3.1).
 
 - [ ] **3.1 VNC server test matrix.**
   - Docker containers for:
@@ -462,7 +490,7 @@ Milestone M2. The RFB client lives in `core` (JVM-testable). Exit: rungs C-1 and
   - Switch between ZRLE and Tight+JPEG, and set the quality level, from those measurements.
   - *Refs:* R§8.6. *Depends:* 3.5, 3.6. *Done when:* a bandwidth-shaped test (`tc` in Docker) shows the controller adapting. `PF` · Agent
   - **[v1.6]** Building blocks exist: `pingFence`/`lastRttMs`, `configureEncodings` (switch encoding, JPEG quality and compression mid-session), `Update.changedArea`, `bytesReceived`, `tightStats`. See the v1.6 findings on TigerVNC's lossless refresh and x11vnc's JPEG for text.
-- [ ] **3.11 Decoder fuzzing.**
+- [x] **3.11 Decoder fuzzing.** **[v1.16]** Done 2026-12-24: Jazzer 0.30.0, 15 coverage-guided targets in `android/core/src/jvmFuzz`. Every decoder, the message parser and the handshake ran 10⁷ inputs each. One crash found (an RFB 3.3 server choosing VeNCrypt), fixed, with a regression test and its input kept. `check` replays every target's seeds; `testinfra/fuzz/run-fuzz.sh` does the long runs.
   - A JVM fuzzing harness (Jazzer, licence per 0.2) for every decoder and the message parser.
   - *Refs:* VNC-30, R12. *Depends:* 3.4 to 3.6. *Done when:* MT-9 is met and every crash found is fixed with a regression test. `PF` · Agent
   - **[v1.7]** First harness in place without Jazzer: `RfbFuzzTest`, a seeded mutation fuzzer with no coverage guidance (see the v1.7 snapshot). 300,000 runs: no failures. Still to do: Jazzer coverage-guided runs per decoder for MT-9 (10⁷ each), and a long run scheduled off CI.
@@ -729,7 +757,7 @@ Scope is set by 7.1. If L0 works, 12.2 and 12.3 remain valuable as other-glasses
 | MT-6 | VNC update rate, 1080p text work over Wi-Fi | 30–60 updates/s | client metrics (3.10) | R§19 | not measured **[v1.11]** the metric exists (`AdaptiveQuality.updateRate`); in Docker at 3 Mbit/s with a photo slideshow: 17.7 updates/s on Xvnc, 3.6 on x11vnc; Wi-Fi waits on 7.8 |
 | MT-7 | VNC input-to-update latency on the LAN | ≤80 ms median | Fence round-trip + timestamped echo test | R§19, R8 | not measured |
 | MT-8 | Three 1080p remote screens | glasses render rate stays within MT-2 | 8.6 session | R§19 | not measured |
-| MT-9 | Decoder robustness | 0 crashes after 10⁷ fuzz iterations per decoder | Jazzer (3.11) | VNC-30, R12 | ~~not measured~~ **[v1.7]** 0 failures in 3×10⁵ mutation runs across all decoders (no coverage guidance; not yet MT-9) |
+| MT-9 | Decoder robustness | 0 crashes after 10⁷ fuzz iterations per decoder | Jazzer (3.11) | VNC-30, R12 | ~~not measured~~ **[v1.7]** 0 failures in 3×10⁵ mutation runs across all decoders (no coverage guidance; not yet MT-9) **[v1.16]** Met: Jazzer, 10⁷ inputs on each of 12 decoder targets, the message parser and the handshake, with no open findings (one handshake crash found and fixed) |
 | MT-10 | Terminal scrolling | full glasses frame rate while scrolling | frame timing during `yes` / `htop` | R§19 | not measured |
 | MT-11 | Battery life with glasses and one VNC host | ≥2 h | 7.5, 8.5 | R§19, R3 | not measured |
 | MT-12 | Thermal | ≥60 Hz sustained for 60 min | 7.5, 8.5 | R§19, R3 | not measured |
@@ -806,6 +834,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-24 | 1.16 | Done: 3.11 (Jazzer: 15 coverage-guided targets, 10⁷ inputs each on every decoder, the message parser and the handshake; MT-9 met). Finding fixed: an RFB 3.3 server choosing VeNCrypt crashed the client. Hardening: tab counts in the terminal. Lint: newer-version checks informational; sshd-core 2.21.0. Companion index v1.9. |
 | 2026-12-15 | 1.15 | Done: 4.7 (terminal text layout: sizing from angular size at 1.5× 48 px/deg, layout into backgrounds, glyphs, shapes and cursor, box drawing as rectangles, see-through themes, shelf glyph atlas). Tests: eight screen sizes, exact grids from `screenFor`, all 56 recorded checkpoints laid out on four screens. Companion index v1.8. |
 | 2026-12-15 | 1.14 | Done: 4.6 (terminal emulator: own VT parser and screen model in the shared core, widths from glibc's wcwidth). Conformance: tmux recordings of bash, vim, htop, tmux and vttest (56 checkpoints) replayed on the JVM and Android; 52 match tmux cell by cell and 4 vttest screens follow xterm where tmux differs. Findings: three tmux 3.3a differences from xterm, two tmux bugs. Companion index v1.7. |
 | 2026-12-15 | 1.13 | Done: 4.3 (SSH connection and per-host service with reconnects), 4.4 (host keys: trust on first use, hard block on change), 4.5 (key generation and import behind a storage interface) and 4.8 (VNC over an SSH tunnel). In-process tests on the JVM and under Robolectric; integration tests against OpenSSH replace the spike in CI. 4.2 confirmed on GitHub. Correction: sshj with BouncyCastle has a post-quantum key exchange (`mlkem768x25519-sha256`, with OpenSSH 10); companion index v1.6, R12. Build: BouncyCastle licence file, a narrow lint suppression for its EST client, TrulyRandom off. |

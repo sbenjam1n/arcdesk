@@ -165,6 +165,17 @@ class TerminalTest {
         assertEquals("           z", t.line(2).text())
     }
 
+    /** Found while fuzzing (3.11): tab counts up to 99,999 each looped that often; now at most one pass across the line. */
+    @Test fun hugeTabCountsStopAtTheEdges() {
+        val t = term(20, 2)
+        repeat(2000) { t.feed("\u001b[99999I") }
+        assertEquals(19, t.cursorX)
+        repeat(2000) { t.feed("\u001b[99999Z") }
+        assertEquals(0, t.cursorX)
+        t.feed("\u001b[2I")
+        assertEquals(16, t.cursorX, "tab stops every 8 columns")
+    }
+
     @Test fun repeatsTheLastCharacter() {
         val t = term()
         t.feed("-\u001b[9b|")

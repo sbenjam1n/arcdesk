@@ -6,3 +6,6 @@ __pycache__/
 
 .playwright-mcp/
 .pytest_cache/
+
+# Jazzer corpus (grows while fuzzing; findings are kept as crash-* files)
+.cifuzz-corpus/

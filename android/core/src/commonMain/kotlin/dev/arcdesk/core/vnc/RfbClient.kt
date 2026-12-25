@@ -200,6 +200,8 @@ class RfbClient(
             type = r.s32()
             if (type == SecurityType.INVALID) throw RfbException("server refused the connection: ${r.string(latin1 = true)}")
             if (requireEncryption) throw RfbException("the server speaks RFB 3.3, which has no encrypted security types")
+            // RFB 3.3 has only these two; the server picks, so a VeNCrypt pick here is a broken or hostile server (found by fuzzing, 3.11)
+            if (type != SecurityType.NONE && type != SecurityType.VNC_AUTH) throw RfbException("RFB 3.3 server chose security type $type, which RFB 3.3 does not have")
         } else {
             val n = r.u8()
             if (n == 0) throw RfbException("server refused the connection: ${r.string(latin1 = true)}")
@@ -244,7 +246,7 @@ class RfbClient(
                      else RfbException("no supported VeNCrypt subtype (server offers ${offered.joinToString { VeNCrypt.name(it) }})")
         send(RfbWriter().s32(subtype).toByteArray())
         if (r.u8() == 0) throw RfbException("the server refused TLS")
-        val secure = tls!!.upgrade(transport)
+        val secure = (tls ?: throw RfbException("the server chose VeNCrypt, but no TLS is configured")).upgrade(transport)
         sendLock.locked { transport = secure }
         r.switchTo(secure)
         encrypted = true

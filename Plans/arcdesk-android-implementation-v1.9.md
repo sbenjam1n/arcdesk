@@ -1,6 +1,6 @@
 # ArcDesk for Android: Implementation Index
 
-Index Version: 1.8
+Index Version: 1.9
 Created: 2026-12-14
 Updated: 2026-12-15
 Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest.
@@ -400,7 +400,7 @@ Each remote monitor should become its own floating screen, placed to match the r
 
 ### 8.11 Testing
 
-- **VNC-30** Fuzz every decoder with malformed rectangles and streams.
+- **VNC-30** Fuzz every decoder with malformed rectangles and streams. **[v1.9]** Done (execution plan 3.11): Jazzer, coverage-guided, 10⁷ inputs on each of 14 targets (every decoder, the message parser, the handshake). It found one crash, an RFB 3.3 server choosing VeNCrypt, which is now refused.
 - **VNC-31** Docker test matrix, reusing the `tests/linux` approach: TigerVNC Xvnc (including multi-screen SetDesktopSize), x11vnc, x0vncserver and wayvnc on headless Sway.
 - **VNC-32** Recorded RFB sessions as replayable fixtures for unit tests.
 - **VNC-33** Manual matrix: macOS Screen Sharing (VNC password and ARD user login, per-display ports), Windows TightVNC/UltraVNC, Raspberry Pi.
@@ -691,7 +691,7 @@ All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
 - [ ] ARD auth (VNC-03) and VeNCrypt (VNC-04).
 - [ ] Saved hosts, mDNS discovery, Wake-on-LAN, auto-reconnect (section 8.9).
 - [ ] Adaptive quality and status metrics (section 8.6).
-- [ ] Test matrix and fuzzing (VNC-30 to VNC-33).
+- [ ] Test matrix and fuzzing (VNC-30 to VNC-33). **[v1.9]** Fuzzing (VNC-30) is done; the wayvnc part of the matrix (VNC-31) remains.
 - [ ] Gaze focus and trackpad routing (section 15), needed to make multi-screen VNC usable.
 
 ### Phase 3: SSH
@@ -753,7 +753,7 @@ All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
 | R9 | Text legibility at about 48 px/deg | eye strain | resolution negotiation (8.5), supersampling, see-through-aware themes | Open |
 | R10 | Play Store policy for hidden APIs or screen capture | removal from the store | GitHub/F-Droid builds; Play flavour without Shizuku | Open |
 | R11 | MediaProjection consent and foreground-service rules tighten | mirror friction | treat mirror as secondary; prefer app-owned displays and VNC | Open |
-| R12 | Security: untrusted server data, weak VNC auth, stored credentials | compromise | fuzzing, bounds checks, SSH/TLS by default, Keystore | Open |
+| R12 | Security: untrusted server data, weak VNC auth, stored credentials | compromise | fuzzing, bounds checks, SSH/TLS by default, Keystore | Open. **[v1.9]** Untrusted data is covered: Jazzer found and we fixed one client crash; the terminal (SSH output) is fuzzed too. Stored credentials (Keystore) come with the app |
 | R13 | Head-tracking dongle (L4): high-speed signal integrity and alt-mode negotiation through a passthrough board | no video or dropouts through the dongle | start from off-the-shelf passthrough boards; prototype only if L0–L3 and L5 are insufficient | Open |
 | R14 | Add-on IMU (L5): Bluetooth latency and jitter, mechanical alignment with the glasses | lag or tilt | timestamps + batching + prediction; the two-pose calibrate wizard; a rigid mount | Open |
 | R15 | Camera head tracking (L6): quality with glasses on, lighting, latency | jitter or lost tracking | use as a correction source with confidence gating, not as the primary tracker | Open |
@@ -1075,6 +1075,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-24 | 1.9 | VNC-30 done (Jazzer, 10⁷ inputs per target, one crash found and fixed); R12 notes. |
 | 2026-12-15 | 1.8 | SSH-03: text layout built (execution plan 4.7): texture at 1.5× 48 px/deg, 0.45° lines by default, box drawing as rectangles, shelf atlas. SSH-04: see-through, dark-grey and opaque themes. |
 | 2026-12-15 | 1.7 | SSH-02: the terminal emulator is built (execution plan 4.6), with character widths from glibc and recordings of real programs in tmux as its conformance test; it follows xterm where tmux differs. |
 | 2026-12-15 | 1.6 | Correction to v1.5: sshj with BouncyCastle does offer a post-quantum hybrid key exchange (`mlkem768x25519-sha256`, negotiated with OpenSSH 10.0); the spike's OpenSSH 9.2 lacked it (section 12, D4). Section 12 library notes on the SSH service built in execution plan 4.3 to 4.5 and 4.8: the provider replacement, host-key rules, retry rules, the key format. Section 18: `bcutil`, and Apache MINA SSHD as a test-only dependency. |

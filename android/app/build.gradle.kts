@@ -24,6 +24,9 @@ android {
         checkDependencies = true          // also the core's Android code (NewApi against minSdk 29)
         warningsAsErrors = true
         lintConfig = file("lint.xml")
+        // Still reported, but a dependency's new release is not a build failure: upgrades are made on
+        // purpose (JUnit stays on 5 because Jazzer 0.30 is built for it).
+        informational += "NewerVersionAvailable"
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
