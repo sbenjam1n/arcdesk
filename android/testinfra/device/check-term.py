@@ -162,6 +162,10 @@ def main() -> int:
         cfg["hosts"] = [{"id": "box", "kind": "ssh", "address": "10.0.2.2", "port": PORT, "user": "arcdesk",
                          "command": "tmux -u new -A -s main{n}"}]
         (out / "config.json").write_text(json.dumps(cfg, indent=1))
+        # a clean app: secrets and host keys from other checks (a stored password for "box") must not count
+        cr.shell(f"am force-stop {PKG}")
+        cr.shell(f"pm clear {PKG}")
+        cr.shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
         cr.shell(f"run-as {PKG} mkdir -p files")
         cr.shell(f"run-as {PKG} rm -f files/ssh/known_hosts")
         cr.adb("shell", f"run-as {PKG} sh -c 'cat > files/config.json'", stdin=json.dumps(cfg).encode())

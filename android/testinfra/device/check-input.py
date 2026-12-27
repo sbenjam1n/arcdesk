@@ -66,7 +66,7 @@ def typed() -> str:
 
 def look(where: str) -> dict:
     """Holds the recording at the step for [where] and returns the status once focus has settled."""
-    cr.shell(f"am start -n {PKG}/.MainActivity --ez start true --es replay replay.adim --ei replayStep {STEPS[where]}")
+    cr.shell(f"am start -n {PKG}/.MainActivity --ez start true --es replay replay.adim --ei replayStep {STEPS[where]} --es tab input")
     return cv.wait(f"the view {where}", lambda s: s.get("step") == str(STEPS[where]) and s.get("presentation") == "shown"
                    and "focus" in s and int(s.get("frames", "0")) > 5, 30)
 
@@ -148,6 +148,10 @@ def main() -> int:
         cfg["hosts"] = [{"id": "box", "kind": "ssh", "address": "10.0.2.2", "port": SSH_PORT, "user": "arcdesk", "command": "tmux -u new -A -s main{n}"},
                         {"id": "xvnc", "kind": "vnc", "address": "10.0.2.2", "port": VNC_PORT, "security": "none"}]
         (out / "config.json").write_text(json.dumps(cfg, indent=1))
+        # a clean app: secrets and host keys from other checks (a stored password for "box") must not count
+        cr.shell(f"am force-stop {PKG}")
+        cr.shell(f"pm clear {PKG}")
+        cr.shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
         cr.shell(f"run-as {PKG} mkdir -p files")
         cr.adb("shell", f"run-as {PKG} sh -c 'cat > files/config.json'", stdin=json.dumps(cfg).encode())
         cr.adb("shell", f"run-as {PKG} sh -c 'cat > files/replay.adim'", stdin=(cr.REPO / "testdata/recordings/sim_golden.adim").read_bytes())
@@ -165,7 +169,7 @@ def main() -> int:
         docker("exec", SSH, "sh", "-c", f"echo '{key}' >> /home/arcdesk/.ssh/authorized_keys && "
                "chown arcdesk:arcdesk /home/arcdesk/.ssh/authorized_keys && chmod 600 /home/arcdesk/.ssh/authorized_keys")
         cr.shell(f"am force-stop {PKG}")
-        cr.shell(f"am start -n {PKG}/.MainActivity --ez start true --es sshTrust {trust} --es replay replay.adim --ei replayStep 0")
+        cr.shell(f"am start -n {PKG}/.MainActivity --ez start true --es sshTrust {trust} --es replay replay.adim --ei replayStep 0 --es tab input")
         s = cv.wait("the terminal and the desktop", lambda s: "open=true" in " ".join(s["lines"]) and s.get("connected") == "true"
                     and all(v["settled"] == "true" for k, v in cv.vnc_sources(s).items()), 60)
         until("tmux", lambda: "main1" in tmux("ls"))

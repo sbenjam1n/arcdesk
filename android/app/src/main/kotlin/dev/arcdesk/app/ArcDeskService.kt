@@ -37,9 +37,13 @@ import dev.arcdesk.app.term.TermSource
 import dev.arcdesk.app.secrets.KeystoreCipher
 import dev.arcdesk.app.secrets.SecretStore
 import dev.arcdesk.app.secrets.SecureSshKeyStorage
+import dev.arcdesk.core.ConfigChange
+import dev.arcdesk.core.Panel
 import dev.arcdesk.core.Host
+import dev.arcdesk.core.deg
 import dev.arcdesk.core.ssh.HostKeyPrompt
 import dev.arcdesk.core.ssh.SshAuth
+import dev.arcdesk.core.ssh.SshHost
 import dev.arcdesk.core.ssh.SshKeyInfo
 import dev.arcdesk.core.ssh.SshKeyType
 import dev.arcdesk.core.ssh.SshKeys
@@ -206,6 +210,7 @@ class ArcDeskService : Service() {
         val newReplayStep = intent?.getIntExtra("replayStep", -1) ?: -1
         val newBridge = intent?.getStringExtra("bridge") ?: ""
         val oldConfig = config
+        saveNow()               // an edit from the panel not yet written must not be lost to the reload
         loadConfig()
         val bridgeChanged = newBridge != bridgeSpec || (newBridge.isNotEmpty() && config != oldConfig)
         if (presentation != null && (newScene != scene || newStill != still || newHud != hudSpec || config != oldConfig ||
@@ -252,6 +257,129 @@ class ArcDeskService : Service() {
         }
     }
 
+    // ---------------------------------------------------------------- the phone's panel (5.9)
+
+    /** The config the panel edits. Main thread. */
+    val currentConfig: Config get() = config
+    /** Panel edits taken live, and those that rebuilt the screens. */
+    var liveEdits = 0; private set
+    var rebuilds = 0; private set
+    /** Times the presentation was shown: a live edit doesn't show it again. */
+    var shows = 0; private set
+    /** The panel's Hide: the glasses show no screens. */
+    var hidden = false
+        set(v) { field = v; (drawing as? ScreensDrawer)?.hidden = v }
+    private val save = Runnable { saveNow() }
+    private var unsaved = false
+
+    /**
+     * Applies the panel's [new] config (main thread): placement, looks and tracking live, from the
+     * next frame; a change to the screens rebuilds them, and one to hosts or sources reconnects too
+     * (see [ConfigChange]). Saved to `files/config.json` shortly after.
+     */
+    fun applyConfig(new: Config) {
+        val change = ConfigChange.of(config, new)
+        if (change == ConfigChange.NONE) return
+        config = new
+        unsaved = true
+        main.removeCallbacks(save)
+        main.postDelayed(save, 300)
+        bridge?.settings(new.poseSettings())
+        if (change == ConfigChange.LIVE) {
+            (drawing as? ScreensDrawer)?.update(new)
+            input?.updateScreens(new.screens)
+            liveEdits++
+            return
+        }
+        if (change == ConfigChange.CONNECTIONS) {
+            startVnc()
+            startTerminals(sshTrust)
+        }
+        startInput()
+        dismiss()
+        update()
+        rebuilds++
+    }
+
+    private fun saveNow() {
+        if (!unsaved) return
+        unsaved = false
+        main.removeCallbacks(save)
+        try {
+            val f = File(filesDir, "config.json")
+            val tmp = File(filesDir, "config.json.tmp")
+            tmp.writeText(config.toJson())
+            if (!tmp.renameTo(f)) error("rename failed")
+            configNote = f.path
+        } catch (e: Exception) {
+            lastError = "save config: ${e.javaClass.simpleName}: ${e.message}"
+        }
+    }
+
+    /** Recenters the scene where the head points (live tracking only). */
+    fun recenter() { bridge?.recenter() }
+
+    /** The head's yaw in degrees, positive to the right, as last drawn (for the panel's map). */
+    val headYaw: Double get() = (drawing as? ScreensDrawer)?.lastView?.let { -deg(it.yawPitchRoll().first) } ?: 0.0
+
+    /** One of the config's hosts and how its connection is. */
+    data class HostState(val host: Host, val state: String, val hasPassword: Boolean)
+
+    fun hostStates(): List<HostState> = config.hosts.map { h ->
+        val st = when (h.kind) {
+            "vnc" -> vnc?.hosts?.firstOrNull { it.hostId == h.id }?.let { v ->
+                if (v.connected) "connected" else v.session.stats().lastError?.let { "not connected: $it" } ?: "connecting"
+            } ?: "not used"
+            "ssh" -> term?.hosts?.get(h.id)?.state?.let { stateName(it) } ?: "not used"
+            else -> "unknown kind"
+        }
+        HostState(h, st, has(SecretStore.password(h.kind, h.id)))
+    }
+
+    private fun stateName(s: SshHost.State): String = when (s) {
+        is SshHost.State.Connected -> "connected"
+        is SshHost.State.Connecting -> "connecting"
+        is SshHost.State.Waiting -> "waiting to try again (${s.cause.javaClass.simpleName})"
+        is SshHost.State.Failed -> "failed: ${s.cause.message}"
+        SshHost.State.Idle -> "idle"
+        SshHost.State.Closed -> "closed"
+    }
+
+    /** Host keys a connection was offered and that nobody has trusted yet: "host:port type fingerprint". */
+    fun pendingHostKeys(): List<String> = sshAsked.toList()
+
+    /** Trusts the host key with [fingerprint] (one of [pendingHostKeys]) and connects again. */
+    fun trustHostKey(fingerprint: String) {
+        startTerminals(sshTrust + fingerprint)
+        reconnected()
+    }
+
+    /** Stores (or with null, forgets) a host's password, encrypted, and connects again. */
+    fun setPassword(host: Host, password: CharArray?) {
+        val name = SecretStore.password(host.kind, host.id)
+        try {
+            if (password == null) secrets.delete(name)
+            else {
+                val b = String(password).toByteArray()
+                secrets.put(name, b)
+                b.fill(0)
+            }
+        } catch (e: Exception) {
+            secretsNote = "$name: ${e.javaClass.simpleName}"
+        }
+        startVnc()
+        startTerminals(sshTrust)
+        reconnected()
+    }
+
+    /** After the connections are remade, the screens show the new ones. */
+    private fun reconnected() {
+        startInput()
+        dismiss()
+        update()
+        rebuilds++
+    }
+
     private fun drawer(): FrameDrawer = when (scene) {
         "colour" -> SolidColourDrawer(TEST_COLOUR)
         else -> {
@@ -288,7 +416,7 @@ class ArcDeskService : Service() {
                 )
             }
         }
-    }.also { drawing = it }
+    }.also { d -> drawing = d; (d as? ScreensDrawer)?.hidden = hidden }
 
     /** Reads the recording the `replay` extra names (in `files/`); without one, or if it can't be read, nothing steers. */
     private fun loadReplay(name: String) {
@@ -428,6 +556,7 @@ class ArcDeskService : Service() {
             return
         }
         presentation = p
+        shows++
         shownOn = choice
         shownMode = mode
         lastError = null
@@ -458,6 +587,18 @@ class ArcDeskService : Service() {
     /** One line per fact, `key=value` where a script reads it. */
     fun statusText(): String = buildString {
         appendLine("service=running")
+        val c = config
+        appendLine(
+            "panel liveEdits=$liveEdits rebuilds=$rebuilds shows=$shows hidden=$hidden mode=${c.mode} stereo=${c.stereo}" +
+                (bridge?.let { " recenters=${it.recenters}" } ?: ""),
+        )
+        appendLine("settings " + Panel.GLOBAL.joinToString(" ") { "${it.key}=${Panel.get(c, it.key)}" })
+        c.screens.forEachIndexed { i, sc ->
+            appendLine(
+                "screen=$i name=${sc.name.replace(' ', '_')} source=${sc.source} px=${sc.widthPx}x${sc.heightPx} enabled=${sc.enabled} " +
+                    Panel.SCREEN.joinToString(" ") { "${it.key}=${Panel.get(sc, it.key)}" },
+            )
+        }
         for (d in AndroidDisplays.all(displays)) {
             append("display ${d.id} \"${d.name}\"")
             if (d.presentation) append(" presentation")

@@ -17,8 +17,16 @@ class InputRouter(screens: List<ScreenConfig>, private val targets: Map<Int, Inp
     private val lock = Any()
     private val focus = GazeFocus()
     /** The config's screens, those without a target disabled: only screens that take input get focus. */
-    private val inputScreens = screens.mapIndexed { i, s -> if (i in targets) s else s.copy(enabled = false) }
-    private val names = screens.map { it.name }
+    private var inputScreens = inputOnly(screens)
+    @Volatile private var names = screens.map { it.name }
+
+    private fun inputOnly(screens: List<ScreenConfig>) = screens.mapIndexed { i, s -> if (i in targets) s else s.copy(enabled = false) }
+
+    /** The same screens moved, resized or switched on or off (a live change from the panel). */
+    fun updateScreens(screens: List<ScreenConfig>) = synchronized(lock) {
+        inputScreens = inputOnly(screens)
+        names = screens.map { it.name }
+    }
     private val pointers = HashMap<Int, IntArray>()
     private var buttons = 0
     /** Fractions of a pixel the pointer has moved but not yet shown: slow movements add up. */

@@ -66,6 +66,14 @@ class ScreensDrawer(
     private val focus: (Quat) -> Int = { -1 },
 ) : FrameDrawer {
     private val scene = SceneRenderer(config)
+    private val pending = java.util.concurrent.atomic.AtomicReference<Config?>(null)
+    /** Draw no screens (the panel's Hide). Any thread. */
+    var hidden: Boolean
+        get() = scene.hidden
+        set(v) { scene.hidden = v }
+    /** The view the last frame was drawn with (for the panel's map). */
+    @Volatile var lastView: Quat = Quat.IDENTITY
+        private set
     private val owned = mutableListOf<ScreenSource>()
     override val budget: UploadBudget get() = scene.budget
     override val sources: List<ScreenSource> = config.screens.mapIndexed { i, sc ->
@@ -88,8 +96,13 @@ class ScreensDrawer(
         scene.setScreens(config.screens.zip(sources))
     }
 
+    /** A live change of config (see [SceneRenderer.updateConfig]), taken on the next frame. Any thread. */
+    fun update(config: Config) = pending.set(config)
+
     override fun draw(width: Int, height: Int) {
+        pending.getAndSet(null)?.let { scene.updateConfig(it) }
         val v = view()
+        lastView = v
         scene.focused = focus(v)
         scene.draw(width, height, v, hud(), clock())
     }

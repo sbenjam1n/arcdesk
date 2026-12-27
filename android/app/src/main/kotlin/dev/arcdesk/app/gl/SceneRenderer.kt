@@ -35,7 +35,7 @@ data class Hud(
  * ones, each through its own build of the screen shader (5.3). GL thread only.
  */
 class SceneRenderer(var config: Config) {
-    private class ScreenView(val index: Int, val cfg: ScreenConfig, val source: ScreenSource) {
+    private class ScreenView(val index: Int, var cfg: ScreenConfig, val source: ScreenSource) {
         var mesh: StripMesh? = null
         var key: List<Double>? = null
 
@@ -73,7 +73,8 @@ class SceneRenderer(var config: Config) {
     private lateinit var uf: Uniforms
     private var quad: StripMesh? = null
     private val screens = mutableListOf<ScreenView>()
-    var hidden = false
+    /** Draw no screens, only the HUD (the panel's Hide). */
+    @Volatile var hidden = false
     /** How long each frame may spend uploading content; sources take turns going first. */
     val budget = UploadBudget()
     private var firstSource = 0
@@ -107,6 +108,16 @@ class SceneRenderer(var config: Config) {
             src.attach()
             screens.add(ScreenView(i, cfg, src))
         }
+    }
+
+    /**
+     * Takes a config that differs from the current one only live (placement, looks, optics; see
+     * [dev.arcdesk.core.ConfigChange]): the same screens with the same sources.
+     */
+    fun updateConfig(new: Config) {
+        require(new.screens.size == screens.size) { "a live change keeps the screens" }
+        config = new
+        for (sv in screens) sv.cfg = new.screens[sv.index]
     }
 
     /**

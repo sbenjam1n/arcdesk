@@ -59,6 +59,20 @@ class BridgeSteering(
         }
     }
 
+    /** New pose settings (mode, follow, prediction, jitter) from the panel, from the next frame. */
+    fun settings(s: PoseSettings) = synchronized(lock) {
+        val p = pose.settings
+        val modeChanged = p.mode != s.mode
+        p.mode = s.mode; p.followThreshold = s.followThreshold; p.followSpeed = s.followSpeed
+        p.recenterPitch = s.recenterPitch; p.predictMs = s.predictMs; p.jitterDeg = s.jitterDeg
+        if (modeChanged && s.mode != dev.arcdesk.core.Mode.LOCKED) pose.recenter()     // as the desktop's mode switch does
+    }
+
+    /** The scene's centre moves to where the head points now. */
+    fun recenter() = synchronized(lock) { pose.recenter() }
+
+    val recenters: Int get() = synchronized(lock) { pose.recenters }
+
     /** The view for a frame drawn now (GL thread). */
     fun view(): Quat = synchronized(lock) {
         val q = pose.view(clockNanos() / 1e9)

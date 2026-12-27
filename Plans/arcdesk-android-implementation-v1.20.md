@@ -1,9 +1,9 @@
 # ArcDesk for Android: Implementation Index
 
-Index Version: 1.19
+Index Version: 1.20
 Created: 2026-12-14
 Updated: 2026-12-27
-Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). The filter can take a slow steady turn for gyro bias (section 5). **[v1.16]** VNC screens are built (execution plan 5.6): each remote monitor in its own texture (section 8.4), and TigerVNC's cursor rules recorded (section 8.7). **[v1.17]** Terminal screens are built (execution plan 5.7): tmux over SSH renders and scrolls smoothly in the emulator (section 11). **[v1.18]** Input and gaze focus are built (execution plan 5.8): typing reaches the screen you look at in the emulator (section 15). **[v1.19]** Secrets are encrypted with a Keystore key (execution plan 5.10, section 12).
+Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). The filter can take a slow steady turn for gyro bias (section 5). **[v1.16]** VNC screens are built (execution plan 5.6): each remote monitor in its own texture (section 8.4), and TigerVNC's cursor rules recorded (section 8.7). **[v1.17]** Terminal screens are built (execution plan 5.7): tmux over SSH renders and scrolls smoothly in the emulator (section 11). **[v1.18]** Input and gaze focus are built (execution plan 5.8): typing reaches the screen you look at in the emulator (section 15). **[v1.19]** Secrets are encrypted with a Keystore key (execution plan 5.10, section 12). **[v1.20]** The phone UI is built (execution plan 5.9): every screen field can be edited live (sections 16 and 17).
 Scope: an Android app that turns display glasses connected to a phone into a workspace of floating, head-anchored screens. Remote desktops over VNC are a first-class screen source.
 
 ---
@@ -476,7 +476,7 @@ Idea: run `arcdesk host` on the computer. It reuses desktop ArcDesk's virtual-di
 | SSH-04 | See-through-aware themes: black is transparent on the glasses. Offer a dark-grey background or an opacity setting. **[v1.8]** `TerminalTheme`: see-through (no background panel; text darker than 30% luma lifted so it stays visible), dark grey (85% panel) and opaque presets **[v1.17]** The see-through theme is the default in the app. A terminal's texture keeps its alpha, premultiplied, and the screen shader honours it for such sources, so screens behind show through the clear background (VNC's fourth byte is padding and stays ignored) |
 | SSH-05 | Several sessions, each its own floating screen; tabs within a screen; tmux-friendly **[v1.17]** Several sessions built: each `ssh:<host>` screen gets its own shell on the host's one connection. Tabs within a screen are not built |
 | SSH-06 | Keys: generate Ed25519/ECDSA in the app, or import. Private keys are encrypted with an Android Keystore key; optional biometric unlock **[v1.19]** Built (execution plan 5.10), except biometric unlock, which waits for the phone UI (5.9) |
-| SSH-07 | Host keys: trust on first use with the fingerprint shown; a changed key is a hard block with an explanation **[v1.17]** In the app: accepted keys are kept in its private files. Until the phone UI can ask (5.9), a new key is refused with its fingerprint shown in the status, and accepted only when a test passes that fingerprint |
+| SSH-07 | Host keys: trust on first use with the fingerprint shown; a changed key is a hard block with an explanation **[v1.17]** In the app: accepted keys are kept in its private files. Until the phone UI can ask (5.9), a new key is refused with its fingerprint shown in the status, and accepted only when a test passes that fingerprint **[v1.20]** The Hosts tab shows a new key's fingerprint with a button to trust it (execution plan 5.9) |
 | SSH-08 | Port forwarding (local), used for VNC-over-SSH (section 12) and for the `arcdesk host` API |
 | SSH-09 | Clipboard with the phone, scrollback with search, URL detection |
 | SSH-10 | Snippets and per-host startup commands, for example `tmux new -A -s main` **[v1.17]** Per-host startup command built: the host's `command`, typed into each new shell. `{n}` becomes the terminal's number on that host, so `tmux new -A -s main{n}` gives each screen its own session |
@@ -592,10 +592,18 @@ Idea: run `arcdesk host` on the computer. It reuses desktop ArcDesk's virtual-di
 - Trackpad and keyboard.
 - Hosts and connections.
 - Workspaces.
+- **[v1.20]** Built (execution plan 5.9), as four tabs:
+  - Panel: quick actions, layouts (the presets), the room map, then the fields of one screen at a time (name, source, resolution, Shown, and sliders with the desktop panel's ranges) or the tracking settings. The room map drags a screen (keeping its apparent size) and pinches to resize it.
+  - Trackpad (5.8).
+  - Hosts: each host's connection state, host keys to trust, passwords (stored encrypted), and a form to add, change or remove hosts.
+  - Status: the service's status.
+  - Edits apply live from the next frame when only placement, looks or tracking change. A change to the set of screens or their pixels rebuilds them; one to hosts or sources reconnects (core `ConfigChange`). Edits are saved to `config.json` within 300 ms.
+  - Workspaces are not built yet.
 
 ### Quick actions
 
 - Recenter, mode, stereo, hide, and change focus.
+- **[v1.20]** Built: recenter (with live tracking), mode, stereo and hide are on the panel. Changing focus is the trackpad's three-finger swipe and the focus lock (5.8).
 
 ### Workspaces
 
@@ -610,6 +618,7 @@ Idea: run `arcdesk host` on the computer. It reuses desktop ArcDesk's virtual-di
 
 - Glasses connection, IMU rate, glasses fps and render time.
 - Per-source state: update rate, bandwidth, round-trip time.
+- **[v1.20]** The Hosts tab shows each connection's state. The Status tab shows everything else as text: fps, frame and GL times, and per-source update and upload figures. A designed status view is not built yet.
 
 ## 17. Configuration and Shared Schema
 
@@ -629,6 +638,7 @@ Idea: run `arcdesk host` on the computer. It reuses desktop ArcDesk's virtual-di
 
 - Hosts are stored separately from layout. Secrets live only in Keystore-encrypted storage.
 - Workspaces and presets can be exported and imported, without secrets.
+- **[v1.20]** Every screen field above, and the tracking and optics settings, can be edited live from the phone's panel (execution plan 5.9), under the desktop's key names. Exporting and importing presets and workspaces is not built yet; the config holds no secrets, so an export can't leak one.
 - Later: sync presets with desktop ArcDesk through `arcdesk host`.
 
 ## 18. Third-Party Libraries and Licensing
@@ -707,7 +717,7 @@ All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
 - [ ] Fusion and pose ports with unit tests using desktop fixtures.
 - [ ] GLES renderer: curved screens, supersampling, stereo; frame pacing from S2.
 - [ ] `ScreenSource` interface; test-pattern source.
-- [ ] Phone UI: recenter, modes, presets, room map.
+- [x] Phone UI: recenter, modes, presets, room map. **[v1.20]** Built (execution plan 5.9).
 - [ ] Config storage, presets, per-device calibration.
 
 ### Phase 2: VNC (first-class)
@@ -1105,6 +1115,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-27 | 1.20 | Sections 16 and 17: the phone UI built (execution plan 5.9), with live editing of every screen field; workspaces, exports and a designed status view not built. SSH-07 noted. |
 | 2026-12-27 | 1.19 | Section 12 and SSH-06: Keystore-backed secrets built (execution plan 5.10); biometric unlock waits for the phone UI. R12 noted. |
 | 2026-12-27 | 1.18 | Section 15: gaze focus, trackpad, keyboard and mouse routing built (execution plan 5.8), with what each does; hotkeys and the gaze pointer not built. |
 | 2026-12-27 | 1.17 | Section 11: terminal screens built in the app (execution plan 5.7). SSH-03 GL renderer; SSH-04 see-through via premultiplied alpha; SSH-05 several sessions; SSH-07 host keys until the phone UI asks; SSH-10 per-host startup command with `{n}`. |
