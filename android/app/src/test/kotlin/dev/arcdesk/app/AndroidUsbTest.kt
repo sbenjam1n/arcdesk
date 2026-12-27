@@ -7,13 +7,16 @@ import android.hardware.usb.UsbDevice
 import android.hardware.usb.UsbEndpoint
 import android.hardware.usb.UsbInterface
 import android.hardware.usb.UsbManager
+import android.os.Build
 import android.os.Looper
 import android.os.Parcelable
 import androidx.test.core.app.ApplicationProvider
 import dev.arcdesk.app.usb.AndroidUsbBus
+import dev.arcdesk.app.usb.ProbeRunner
 import dev.arcdesk.core.usb.UsbDeviceDesc
 import dev.arcdesk.core.usb.UsbEndpointDesc
 import dev.arcdesk.core.usb.UsbInterfaceDesc
+import dev.arcdesk.core.usb.UsbProbeReport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -23,6 +26,8 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import java.io.File
+import java.time.Duration
 import java.lang.reflect.Proxy
 
 /**
@@ -104,6 +109,43 @@ class AndroidUsbTest {
         val found = usbLines(s) { l -> l.any { "usbDevice=1bbb:af50" in it && " usbInterface=2 " in it } }
         assertTrue(found.toString(), found.first().contains("usbDevice=1bbb:af50 usbProtocol=rayneo usbLevel=L0"))
         assertFalse(found.toString(), found.any { it.startsWith("usbFailure=F1") })
+        s.onDestroy()
+    }
+
+    @Test fun theProbeTakesTheGlassesFromTheServiceAndSharesItsReport() {
+        val s = Robolectric.buildService(ArcDeskService::class.java).create().startCommand(0, 1).get()
+        assertTrue(usbLines(s) { it.isNotEmpty() }.isNotEmpty())
+        var report: UsbProbeReport? = null
+        assertTrue(ProbeRunner.start(context, { s }) { report = it })
+        assertTrue(ProbeRunner.running)
+        assertFalse(ProbeRunner.start(context, { s }) {})                  // one at a time
+        // the service let go of the glasses, and doesn't take them back on a new start
+        s.onStartCommand(null, 0, 2)
+        assertEquals(emptyList<String>(), s.statusText().lines().filter { it.startsWith("usb") })
+        val end = System.currentTimeMillis() + 10_000
+        while (report == null && System.currentTimeMillis() < end) {
+            Thread.sleep(20)
+            // Robolectric's SystemClock, which the probe times itself by, moves only when told to
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+        }
+        val r = report!!
+        assertFalse(ProbeRunner.running)
+        assertEquals("no glasses", r.result)
+        assertEquals(listOf("F1"), r.failures.map { it.code })
+        assertEquals(Build.MODEL, r.phone["model"])
+        assertEquals("0.1.0", r.phone["app"])
+        // the service reads the glasses again
+        assertTrue(usbLines(s) { it.isNotEmpty() }.isNotEmpty())
+        // kept as JSON and text
+        assertEquals(r, ProbeRunner.last(context))
+        assertEquals(r.text(), File(context.filesDir, "probe/usb-probe.txt").readText())
+        // one tap shares the text, then the JSON
+        val share = ProbeRunner.shareIntent(r)
+        assertEquals(Intent.ACTION_CHOOSER, share.action)
+        val inner = share.getParcelableExtra(Intent.EXTRA_INTENT, Intent::class.java)!!
+        assertEquals("text/plain", inner.type)
+        assertEquals("ArcDesk USB probe: no glasses", inner.getStringExtra(Intent.EXTRA_SUBJECT))
+        assertEquals(r.text() + "\n\n" + r.json(), inner.getStringExtra(Intent.EXTRA_TEXT))
         s.onDestroy()
     }
 }

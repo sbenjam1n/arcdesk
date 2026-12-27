@@ -16,6 +16,11 @@
     <!-- GLES 3 renderer (decision D3) -->
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
 
+    <!-- the USB probe reports whether Shizuku is installed (L2a, index R§26.2) -->
+    <queries>
+        <package android:name="moe.shizuku.privileged.api" />
+    </queries>
+
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"

@@ -17,6 +17,10 @@
     <string name="tab_input">Trackpad</string>
     <string name="tab_hosts">Hosts</string>
     <string name="tab_status">Status</string>
+    <string name="probe_usb">Probe the glasses</string>
+    <string name="share_report">Share report</string>
+    <string name="probing">Probing the glasses\' USB. Allow USB access if Android asks.</string>
+    <string name="probe_hint">The probe tries every way to read the glasses\' motion sensor and says what works. It takes a few seconds.</string>
     <string name="panel_needs_service">Start the glasses to edit the screens.</string>
     <string name="room_map_description">Room seen from above: drag a screen to move it, pinch to resize it</string>
     <string name="recenter">Recenter</string>

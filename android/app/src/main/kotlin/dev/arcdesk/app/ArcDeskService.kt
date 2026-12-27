@@ -51,6 +51,7 @@ import dev.arcdesk.core.ssh.SshKeys
 import dev.arcdesk.app.tracking.LiveSteering
 import dev.arcdesk.app.tracking.bridgeSteering
 import dev.arcdesk.app.usb.AndroidUsbBus
+import dev.arcdesk.app.usb.ProbeRunner
 import dev.arcdesk.core.AxisMap
 import dev.arcdesk.core.TrackerOutput
 import dev.arcdesk.core.usb.RayNeoUsb
@@ -94,7 +95,7 @@ import java.io.PrintWriter
  * over the network. `adb shell dumpsys activity service dev.arcdesk.app/.ArcDeskService` prints
  * [statusText], which the emulator and phone checks read.
  */
-class ArcDeskService : Service() {
+class ArcDeskService : Service(), ProbeRunner.Pausable {
     companion object {
         private const val CHANNEL = "glasses"
         private const val NOTIFICATION_ID = 1
@@ -518,7 +519,18 @@ class ArcDeskService : Service() {
      * follows it once motion frames have come in; until then nothing changes, so a phone without
      * the glasses on its USB draws as before. Buttons act as the config's `buttons` say.
      */
+    /** The USB probe (6.1) is about to read the glasses: let go of them. */
+    override fun pauseUsb() {
+        usb?.stop()
+        usb = null
+        usbSpec = null
+    }
+
+    /** The probe is done: read the glasses again, if the config says to. */
+    override fun resumeUsb() = startUsb()
+
     private fun startUsb() {
+        if (ProbeRunner.running) return                 // the probe has the glasses; it calls resumeUsb after
         val spec = "${config.tracker}|${config.imuAxes}|${config.wornThreshold}"
         if (spec == usbSpec) return
         usb?.stop()

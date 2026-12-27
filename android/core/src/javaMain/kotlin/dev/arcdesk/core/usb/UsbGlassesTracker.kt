@@ -90,6 +90,30 @@ class UsbGlassesTracker(
 
     private val seen = LinkedHashMap<UsbFailure, String>()
 
+    /** One try at reading the sensor: where, how, and what came of it (for the probe report, 6.1). */
+    data class Attempt(
+        val iface: Int,
+        val method: String,
+        val level: String,
+        val reclaim: Boolean,
+        /** ok, claim_refused, read_errors, quiet, pieces or gone. */
+        val outcome: String,
+        val imuFrames: Int = 0,
+        val bytes: Long = 0,
+        val readErrors: Int = 0,
+        val timeouts: Int = 0,
+        val pieces: Long = 0,
+    )
+
+    private val tried = ArrayList<Attempt>()
+
+    /** The tries since the glasses were last plugged in. */
+    val attempts: List<Attempt> get() = synchronized(seen) { ArrayList(tried) }
+
+    private fun record(a: Attempt) = synchronized(seen) { tried += a }
+
+    private fun forget() = synchronized(seen) { seen.clear(); tried.clear() }
+
     /** Failures met since the glasses were last plugged in (F1 while none are), each with its first note. */
     val failures: Map<UsbFailure, String> get() = synchronized(seen) { LinkedHashMap(seen) }
 
@@ -147,7 +171,7 @@ class UsbGlassesTracker(
         if (found == null) {
             if (device != null) {
                 device = null
-                synchronized(seen) { seen.clear() }
+                forget()
             }
             state = State.SEARCHING
             fail(UsbFailure.F1, "no USB device with VID 1bbb (RayNeo) or 3318 (XREAL)")
@@ -156,7 +180,7 @@ class UsbGlassesTracker(
         }
         val (d, proto) = found
         if (device?.name != d.name) {                       // plugged in (again)
-            synchronized(seen) { seen.clear() }
+            forget()
             device = d
             protocol = proto.name
         }
@@ -206,7 +230,9 @@ class UsbGlassesTracker(
 
     private enum class Read { INTERRUPT, GET_REPORT }
 
-    private class Attempt(val iface: UsbInterfaceDesc, val read: Read, val level: String, val reclaim: Boolean)
+    private class Plan(val iface: UsbInterfaceDesc, val read: Read, val level: String, val reclaim: Boolean) {
+        val method get() = if (read == Read.GET_REPORT) "get_report" else "interrupt"
+    }
 
     /** One opening of the glasses. False when nothing worked (to wait before trying again). */
     private fun session(link: UsbLink, d: UsbDeviceDesc, proto: GlassesProtocol, done: () -> Boolean): Boolean {
@@ -217,10 +243,10 @@ class UsbGlassesTracker(
         }
         state = State.PROBING
         val plan = buildList {
-            add(Attempt(cands[0], Read.INTERRUPT, "L0", reclaim = false))
-            add(Attempt(cands[0], Read.INTERRUPT, "L1", reclaim = true))
-            for (c in cands.drop(1)) add(Attempt(c, Read.INTERRUPT, "L1", reclaim = false))
-            for (c in cands) add(Attempt(c, Read.GET_REPORT, "L1", reclaim = false))
+            add(Plan(cands[0], Read.INTERRUPT, "L0", reclaim = false))
+            add(Plan(cands[0], Read.INTERRUPT, "L1", reclaim = true))
+            for (c in cands.drop(1)) add(Plan(c, Read.INTERRUPT, "L1", reclaim = false))
+            for (c in cands) add(Plan(c, Read.GET_REPORT, "L1", reclaim = false))
         }
         var claimed: Int? = null
         try {
@@ -232,6 +258,7 @@ class UsbGlassesTracker(
                     claimed = null
                     if (!link.claim(a.iface.id, force = true)) {
                         fail(UsbFailure.F3, "interface ${a.iface.id} can't be claimed")
+                        record(Attempt(a.iface.id, a.method, a.level, a.reclaim, "claim_refused"))
                         continue
                     }
                     claimed = a.iface.id
@@ -241,6 +268,7 @@ class UsbGlassesTracker(
                     if (!link.claim(a.iface.id, force = true)) {
                         claimed = null
                         fail(UsbFailure.F3, "interface ${a.iface.id} can't be claimed again")
+                        record(Attempt(a.iface.id, a.method, a.level, a.reclaim, "claim_refused"))
                         continue
                     }
                 }
@@ -253,7 +281,13 @@ class UsbGlassesTracker(
                     proto.startCommands().forEach { out.send(it) }
                 }
                 val r = Reader(link, a, proto)
-                when (probe(r, proto, d, done)) {
+                val result = probe(r, proto, d, done)
+                record(
+                    Attempt(
+                        a.iface.id, a.method, a.level, a.reclaim, result.outcome, r.imu, r.bytes, r.fastErrors, r.quiet, r.pieces,
+                    ),
+                )
+                when (result) {
                     Probe.OK -> {
                         level = if (a.level == "L0" && r.reassembled == 0L) "L0" else "L1"
                         stream(r, out, proto, d, done)
@@ -293,7 +327,7 @@ class UsbGlassesTracker(
      * whole reports: a piece that begins a report drops an unfinished one before it (a piece was
      * lost), and a piece that neither begins nor continues one is dropped.
      */
-    private inner class Reader(private val link: UsbLink, a: Attempt, private val proto: GlassesProtocol) {
+    private inner class Reader(private val link: UsbLink, a: Plan, private val proto: GlassesProtocol) {
         private val iface = a.iface
         private val read = a.read
         private val ep = a.iface.interruptIn()!!
@@ -307,6 +341,8 @@ class UsbGlassesTracker(
         var quiet = 0
         var reassembled = 0L
         var pieces = 0L
+        /** Motion frames seen while probing. */
+        var imu = 0
 
         val methodName: String
             get() = when {
@@ -372,16 +408,15 @@ class UsbGlassesTracker(
         }
     }
 
-    private enum class Probe { OK, ERRORS, QUIET, GARBLED, GONE }
+    private enum class Probe(val outcome: String) { OK("ok"), ERRORS("read_errors"), QUIET("quiet"), GARBLED("pieces"), GONE("gone") }
 
     /** Reads for up to [probeMs]: are motion frames coming? */
     private fun probe(r: Reader, proto: GlassesProtocol, d: UsbDeviceDesc, done: () -> Boolean): Probe {
         val end = clock.nanos() + probeMs * 1_000_000
-        var imu = 0
-        while (running && !done() && clock.nanos() < end && imu < 20) {
-            r.readOnce(100) { f -> if (proto.isImu(f)) imu++; deliver(f, proto) }
+        while (running && !done() && clock.nanos() < end && r.imu < 20) {
+            r.readOnce(100) { f -> if (proto.isImu(f)) r.imu++; deliver(f, proto) }
         }
-        if (imu >= 5) {
+        if (r.imu >= 5) {
             if (r.reassembled > 0) fail(UsbFailure.F5, "reports arrive in pieces; put back together")
             return Probe.OK
         }

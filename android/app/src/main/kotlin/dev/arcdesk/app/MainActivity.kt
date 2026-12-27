@@ -30,6 +30,7 @@ import dev.arcdesk.app.input.Key
 import dev.arcdesk.app.input.TrackpadView
 import dev.arcdesk.app.ui.HostsView
 import dev.arcdesk.app.ui.PanelView
+import dev.arcdesk.app.usb.ProbeRunner
 import dev.arcdesk.core.term.Mods
 
 /**
@@ -50,6 +51,8 @@ import dev.arcdesk.core.term.Mods
 class MainActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
     private lateinit var status: TextView
+    private lateinit var probeReport: TextView
+    private lateinit var probeShare: Button
     private lateinit var trackpad: TrackpadView
     private lateinit var lockButton: Button
     private lateinit var typing: EditText
@@ -138,10 +141,36 @@ class MainActivity : Activity() {
             addView(row)
             addView(trackpad, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
+        // the glasses USB probe (6.1): what works, what fails (F1 to F6), and a report to send
+        probeReport = TextView(this).apply {
+            tag = "probe.report"
+            typeface = Typeface.MONOSPACE
+            textSize = 11f
+            setPadding(pad, 0, pad, 0)
+            setTextIsSelectable(true)
+            text = ProbeRunner.last(this@MainActivity)?.text() ?: getString(R.string.probe_hint)
+        }
+        val probe = Button(this).apply {
+            tag = "probe"
+            setText(R.string.probe_usb)
+            setOnClickListener { runProbe() }
+        }
+        probeShare = Button(this).apply {
+            tag = "probe.share"
+            setText(R.string.share_report)
+            isEnabled = ProbeRunner.last(this@MainActivity) != null
+            setOnClickListener { ProbeRunner.last(this@MainActivity)?.let { startActivity(ProbeRunner.shareIntent(it)) } }
+        }
         val statusTab = ScrollView(this).apply {
             addView(LinearLayout(this@MainActivity).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(TextView(this@MainActivity).apply { text = AppInfo.summary(); setPadding(pad, 0, pad, 0) })
+                addView(LinearLayout(this@MainActivity).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    addView(probe, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(probeShare, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                })
+                addView(probeReport)
+                addView(TextView(this@MainActivity).apply { text = AppInfo.summary(); setPadding(pad, pad, pad, 0) })
                 addView(status)
             })
         }
@@ -245,6 +274,10 @@ class MainActivity : Activity() {
         }
         if (intent?.getBooleanExtra("stop", false) == true) ArcDeskService.stop(this)
         intent?.getStringExtra("tab")?.let { if (it in tabs) showTab(it) }
+        if (intent?.getBooleanExtra("probe", false) == true) {
+            showTab("status")
+            runProbe()
+        }
         intent?.getStringExtra("uiShow")?.let { t ->
             window.decorView.findViewWithTag<View>(t)?.let { v -> v.requestRectangleOnScreen(android.graphics.Rect(0, 0, v.width, v.height), true) }
         }
@@ -295,6 +328,17 @@ class MainActivity : Activity() {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
         ArcDeskService.start(this, extras)
+    }
+
+    private fun runProbe() {
+        val started = ProbeRunner.start(this, { service }) { r ->
+            probeReport.text = r.text()
+            probeShare.isEnabled = true
+        }
+        if (started) {
+            probeReport.setText(R.string.probing)
+            probeShare.isEnabled = false
+        }
     }
 
     private fun idleText(): String = buildString {
