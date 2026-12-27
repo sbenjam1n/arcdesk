@@ -345,6 +345,7 @@ arcdesk run --preview --tracker sim:sweep                 # a slow scripted look
 | `arcdesk calibrate [--save]` | work out how the motion sensor is mounted, in two steps, if the scene moves the wrong way |
 | `arcdesk displays` | list displays with ids, resolutions, positions, and main, built-in and mirroring flags |
 | `arcdesk init [--preset P] [--force]` | write a config file to edit; it won't overwrite an existing one without `--force` |
+| `arcdesk host [--preset P] [--json FILE]` | make virtual displays, with no glasses attached, for the Android app to show over VNC; prints where each display is and where its screen floats, and puts everything back on Ctrl+C |
 | `arcdesk restore` | put display arrangement and mirroring back after a crash |
 | `arcdesk ctl ACTION [ARGS] [--port N]` | control a running ArcDesk |
 
@@ -725,7 +726,7 @@ Ideas, roughly in order:
   - Confirm the RayNeo button codes.
 - **OpenXR on Linux:** a RayNeo driver for Monado, so VR apps can use the glasses as a headset that tracks rotation only.
 - **Packaging:** Homebrew and PyPI.
-- **ArcDesk for Android** (in development, [`android/`](android/README.md)). It shows floating screens on the glasses from a phone, with VNC remote desktops and a built-in SSH terminal as first-class screen sources. Its shared Kotlin core already reproduces the desktop head tracking exactly, its VNC client decodes a real TigerVNC desktop pixel for pixel (and the app floats a three-monitor VNC desktop in the emulator, each monitor its own screen), its SSH service carries terminals and VNC over one connection per host, and its terminal emulator matches recordings of vim, htop and tmux (and the app shows tmux sessions over SSH as see-through terminal screens in the emulator, with typing going to the screen you look at, a phone control panel that moves screens live, and computers found on the network and woken before connecting). See the [execution plan](Plans/arcdesk-android-execution-plan-v1.38.md).
+- **ArcDesk for Android** (in development, [`android/`](android/README.md)). It shows floating screens on the glasses from a phone, with VNC remote desktops and a built-in SSH terminal as first-class screen sources. Its shared Kotlin core already reproduces the desktop head tracking exactly, its VNC client decodes a real TigerVNC desktop pixel for pixel (and the app floats a three-monitor VNC desktop in the emulator, each monitor its own screen), its SSH service carries terminals and VNC over one connection per host, and its terminal emulator matches recordings of vim, htop and tmux (and the app shows tmux sessions over SSH as see-through terminal screens in the emulator, with typing going to the screen you look at, a phone control panel that moves screens live, and computers found on the network and woken before connecting). See the [execution plan](Plans/arcdesk-android-execution-plan-v1.39.md).
 
 ## Development
 

@@ -39,6 +39,11 @@ jobs:
           ARCDESK_REQUIRE_GL: "1"          # the snapshot test must run here, not skip
           LIBGL_ALWAYS_SOFTWARE: "1"
         run: xvfb-run -a -s "-screen 0 1920x1080x24" python -m pytest -q
+      - name: arcdesk host on a real X server (Xorg dummy, as root, in the Linux test image; Android plan 11.1)
+        run: |
+          docker build -q -t arcdesk-linux-test tests/linux
+          docker run --rm -v "$PWD:/src" -e PYTHONDONTWRITEBYTECODE=1 arcdesk-linux-test \
+            /venv/bin/python -m pytest -q -p no:cacheprovider tests/test_host_x11.py
 
   android-core:
     # The runner's preinstalled Android SDK (ANDROID_HOME); AGP fetches a missing platform itself.

@@ -155,6 +155,7 @@ class LinuxDisplays:
         self.created_outputs: list[tuple[str, str]] = []  # (output, mode name)
         self.saved: dict | None = None
         self.glasses: dict | None = None
+        self.made: dict[str, str] = {}    # virtual screen name -> the RandR monitor or output showing it
 
     # --------------------------------------------------------------- queries
     def glasses_names(self) -> list[str]:
@@ -227,6 +228,24 @@ class LinuxDisplays:
             else:
                 pairs.append((s, TestPattern(s.width_px, s.height_px, label=s.name)))
         return pairs
+
+    def create_virtual(self, screens: list[ScreenConfig]) -> dict[str, tuple[str, tuple]]:
+        """`arcdesk host` (11.1): only the virtual monitors, no capture. Returns screen name ->
+        (monitor or output name, (x, y, w, h)); raises RuntimeError when the desktop can't grow."""
+        if self.kind != "x11":
+            raise RuntimeError(f"virtual monitors need an X11 session (this one is {self.kind}); "
+                               "on Wayland a screencast portal makes them only while capturing")
+        info = parse_xrandr(xrandr("--query", "--verbose"))
+        self._remember(info)
+        pat = re.compile(self.cfg.display_match, re.I)
+        active = [o for o in info["outputs"] if o["connected"] and o["geometry"]]
+        self.glasses = next((o for o in active if pat.search(o["edid"] or "") or pat.search(o["name"])), None)
+        rects = self._create_virtual_x11(info, screens)
+        missing = [s.name for s in screens if s.name not in self.made]
+        if missing:
+            self.close()
+            raise RuntimeError(f"could not make virtual monitors for {', '.join(missing)} (see the log)")
+        return {s.name: (self.made[s.name], tuple(rects[s.name])) for s in screens}
 
     def _match_output(self, spec: str, outputs):
         spec = spec.lower()
@@ -325,6 +344,7 @@ class LinuxDisplays:
                 x, y, w, h = rects[s.name]
                 args += ["--output", vo["name"], "--mode", name, "--pos", f"{x}x{y}"]
                 self.created_outputs.append((vo["name"], name))
+                self.made[s.name] = vo["name"]
             log.info("using RandR outputs %s", [v for v, _ in self.created_outputs])
         try:
             xrandr(*args)
@@ -335,6 +355,7 @@ class LinuxDisplays:
                 xrandr("--delmode", out, mode, check=False)
                 xrandr("--rmmode", mode, check=False)
             self.created_outputs.clear()
+            self.made.clear()
             prim = next((o for o in real if o["primary"]), real[0] if real else None)
             if prim is None:
                 return {}
@@ -349,6 +370,7 @@ class LinuxDisplays:
                 try:
                     xrandr("--setmonitor", mname, f"{w}/{mmw}x{h}/{mmh}+{x}+{y}", "none")
                     self.created_monitors.append(mname)
+                    self.made[s.name] = mname
                 except RuntimeError as e:
                     log.error("%s", e)
             log.info("virtual monitors %s on a %dx%d desktop", self.created_monitors, *fb)
@@ -374,6 +396,7 @@ class LinuxDisplays:
             changed = bool(self.created_monitors or self.created_outputs or self.saved)
             self.created_monitors.clear()
             self.created_outputs.clear()
+            self.made.clear()
             STATE.unlink(missing_ok=True)
             if changed:
                 log.info("X11 display layout restored")

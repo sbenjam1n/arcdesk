@@ -9,6 +9,7 @@
   arcdesk displays             list displays as ArcDesk sees them
   arcdesk ctl <action>         control a running instance (recenter, mode, toggle, ...)
   arcdesk init [--preset P]    write a config file you can edit
+  arcdesk host [--preset P]    virtual displays for the phone to show, put back on exit
 """
 from __future__ import annotations
 
@@ -342,6 +343,16 @@ def cmd_restore(a) -> int:
     return 0
 
 
+def cmd_host(a) -> int:
+    cfg = cfgmod.load(a.config)
+    if a.preset:
+        cfgmod.apply_preset(cfg, a.preset)
+    if a.arrange:
+        cfg.arrange = a.arrange
+    from .host import run
+    return run(cfg, run_for=a.run_for, json_path=a.json)
+
+
 def cmd_init(a) -> int:
     target = Path(a.config) if a.config else cfgmod.CONFIG_PATH
     if target.exists() and not a.force:
@@ -421,6 +432,13 @@ def main(argv=None) -> int:
 
     rs = sub.add_parser("restore", help="undo display changes (after a crash)")
     rs.set_defaults(fn=cmd_restore)
+
+    h = sub.add_parser("host", help="make virtual displays for the phone to show (no glasses needed)")
+    h.add_argument("--preset", choices=list(cfgmod.PRESETS), help="screen layout preset")
+    h.add_argument("--arrange", choices=["above", "below", "left", "right"], help="where the displays go on the desktop")
+    h.add_argument("--json", help="write the layout (displays and where they float) to this file")
+    h.add_argument("--run-for", type=float, default=0.0, help="put the displays back after N seconds")
+    h.set_defaults(fn=cmd_host)
 
     i = sub.add_parser("init", help="write a default config file")
     i.add_argument("--preset", choices=list(cfgmod.PRESETS))

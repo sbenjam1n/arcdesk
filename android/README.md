@@ -2,8 +2,8 @@
 
 This directory holds the Android version of ArcDesk:
 
-- [Implementation index](../Plans/arcdesk-android-implementation-v1.30.md): the design.
-- [Execution plan](../Plans/arcdesk-android-execution-plan-v1.38.md): the tasks and their status.
+- [Implementation index](../Plans/arcdesk-android-implementation-v1.31.md): the design.
+- [Execution plan](../Plans/arcdesk-android-execution-plan-v1.39.md): the tasks and their status.
 
 ## Layout
 

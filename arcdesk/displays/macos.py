@@ -122,6 +122,30 @@ class MacDisplays:
             return MacDisplay(d["id"], d["pixel_w"], d["pixel_h"], sc.refresh, True, d["name"])
         return TestPattern(sc.width_px, sc.height_px, label=sc.name)
 
+    def create_virtual(self, screens: list[ScreenConfig]) -> dict[str, tuple[int, tuple]]:
+        """`arcdesk host` (11.1): only the virtual displays, arranged, with no capture (so no Screen
+        Recording permission). Returns screen name -> (display id, (x, y, w, h) in points)."""
+        native_mac.app_init(accessory=True)
+        if _marker().exists() and not self.changed:
+            log.info("restoring display configuration left over from a previous run")
+            restore_saved_configuration()
+            time.sleep(1.0)
+        g = self.find_glasses()
+        self.glasses_id = g["id"] if g else None
+        for i, sc in enumerate(screens):
+            self.virtual[sc.name] = native_mac.VirtualDisplay(f"ArcDesk {sc.name}", sc.width_px, sc.height_px,
+                                                              sc.refresh, sc.hidpi, serial=i + 1)
+        self.arrange()
+        by_id = {d["id"]: d for d in self._settle(min_wait=0.3)}
+        out = {}
+        for name, vd in self.virtual.items():
+            d = by_id.get(vd.id)
+            if d is None:
+                self.close()
+                raise RuntimeError(f"the virtual display for {name} did not appear")
+            out[name] = (vd.id, (d["x"], d["y"], d["w"], d["h"]))
+        return out
+
     def teardown_unused(self, screens: list[ScreenConfig]) -> None:
         keep = {s.name for s in screens if s.source == "virtual"}
         for name in list(self.virtual):
