@@ -39,6 +39,7 @@
     <string name="screen_name">Name</string>
     <string name="screen_source">Source: test, vnc:host#n, ssh:host, web:url, pdf:file, video:file</string>
     <string name="pick_file">File…</string>
+    <string name="share_phone_screen">Show the phone\'s screen</string>
     <string name="remove">Remove</string>
     <string name="host_keys_to_trust">Host keys to trust</string>
     <string name="trust">Trust this key</string>

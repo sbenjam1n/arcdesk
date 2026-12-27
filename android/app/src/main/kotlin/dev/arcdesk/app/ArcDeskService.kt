@@ -7,6 +7,7 @@ import android.app.PendingIntent
 import android.app.Service
 import android.content.Context
 import android.content.Intent
+import android.media.projection.MediaProjectionManager
 import android.content.pm.ServiceInfo
 import android.hardware.display.DisplayManager
 import android.net.nsd.NsdManager
@@ -54,6 +55,7 @@ import dev.arcdesk.app.usb.AndroidUsbBus
 import dev.arcdesk.app.usb.ProbeRunner
 import dev.arcdesk.app.doc.PdfHub
 import dev.arcdesk.app.doc.PdfTarget
+import dev.arcdesk.app.media.MirrorHub
 import dev.arcdesk.app.media.VideoHub
 import dev.arcdesk.app.media.VideoTarget
 import dev.arcdesk.app.web.WebHub
@@ -185,6 +187,49 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
     private val docs by lazy { PdfHub(this) }
     /** The config's `video:` screens (9.3); a video plays on across rebuilds. */
     private val videos by lazy { VideoHub(this) }
+    /** The config's `mirror` screens (9.1): the phone's screen, once the user consents. */
+    private val mirrors by lazy { MirrorHub(this, main, ::captureEnded) }
+    @Volatile private var mirrorNote: String? = null
+
+    /** The capture ended: the service no longer claims media projection. */
+    private fun captureEnded() {
+        try {
+            startForeground(NOTIFICATION_ID, notification(), foregroundTypes())
+        } catch (e: RuntimeException) {
+            lastError = "startForeground: ${e.javaClass.simpleName}: ${e.message}"
+        }
+    }
+
+    /** The foreground types: a connected device, and media projection while the phone's screen is captured. */
+    private fun foregroundTypes(): Int = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
+        if (mirrors.running) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0
+
+    /**
+     * The user consented to capturing the phone's screen ([code] and [data] from the consent
+     * activity). Android 14 wants the media-projection foreground type before the projection is taken.
+     */
+    fun startMirror(code: Int, data: Intent) {
+        // no mirror screen on the glasses (not started, or none in the config): no capture to sit idle
+        if (mirrors.all.isEmpty()) {
+            mirrorNote = "no mirror screen showing"
+            return
+        }
+        try {
+            startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+            val p = getSystemService(MediaProjectionManager::class.java).getMediaProjection(code, data)
+            if (p == null) {
+                mirrorNote = "no projection"
+                captureEnded()
+                return
+            }
+            mirrors.start(p)
+            mirrorNote = null
+        } catch (e: RuntimeException) {
+            mirrorNote = "${e.javaClass.simpleName}: ${e.message}"
+            captureEnded()
+        }
+    }
+
     private var sshTrust = emptySet<String>()
     /** Host keys seen but not trusted: "host:port type fingerprint". */
     private val sshAsked = java.util.concurrent.CopyOnWriteArraySet<String>()
@@ -226,7 +271,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         try {
-            startForeground(NOTIFICATION_ID, notification(), ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE)
+            startForeground(NOTIFICATION_ID, notification(), foregroundTypes())
         } catch (e: RuntimeException) {     // e.g. a foreground-service type the system refuses
             lastError = "startForeground: ${e.javaClass.simpleName}: ${e.message}"
             stopSelf()
@@ -254,6 +299,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         web.sync(config)
         docs.sync(config)
         videos.sync(config)
+        mirrors.sync(config)
         // without the extra, the fingerprints passed before still hold
         val newTrust = intent?.getStringExtra("sshTrust")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: sshTrust
         if (term == null || config != oldConfig || newTrust != sshTrust || newSecrets) { startTerminals(newTrust); startInput() }
@@ -332,6 +378,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         web.sync(new)
         docs.sync(new)
         videos.sync(new)
+        mirrors.sync(new)
         startInput()
         dismiss()
         update()
@@ -487,7 +534,10 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
             val pages = web
             val pdfs = docs
             val clips = videos
-            val external = { i: Int -> hub?.sourceFor(i) ?: terms?.sourceFor(i) ?: pages.sourceFor(i) ?: pdfs.sourceFor(i) ?: clips.sourceFor(i) }
+            val phone = mirrors
+            val external = { i: Int ->
+                hub?.sourceFor(i) ?: terms?.sourceFor(i) ?: pages.sourceFor(i) ?: pdfs.sourceFor(i) ?: clips.sourceFor(i) ?: phone.sourceFor(i)
+            }
             val focus = { v: Quat -> input?.let { it.updateGaze(v); it.focused } ?: -1 }
             when {
                 live != null -> ScreensDrawer(
@@ -694,6 +744,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         web.close()
         docs.close()
         videos.close()
+        mirrors.close()
         displays.unregisterDisplayListener(listener)
         dismiss()
         super.onDestroy()
@@ -776,6 +827,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         web.all.forEach { appendLine(it.statusLine()) }      // web screens (9.2)
         docs.all.forEach { appendLine(it.statusLine()) }     // PDF screens (9.5)
         videos.all.forEach { appendLine(it.statusLine()) }   // video screens (9.3)
+        mirrors.all.forEach { appendLine(mirrors.statusLine(it) + (mirrorNote?.let { n -> " mirrorNote=${n.replace(' ', '_')}" } ?: "")) }  // 9.1
         for (d in AndroidDisplays.all(displays)) {
             append("display ${d.id} \"${d.name}\"")
             if (d.presentation) append(" presentation")

@@ -7,6 +7,8 @@
          want one of a list of permissions for that type; CHANGE_NETWORK_STATE is the one that fits. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
+    <!-- a mirror screen (9.1): the phone's screen, captured with the user's consent each session -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
@@ -52,6 +54,6 @@
         <service
             android:name=".ArcDeskService"
             android:exported="false"
-            android:foregroundServiceType="connectedDevice" />
+            android:foregroundServiceType="connectedDevice|mediaProjection" />
     </application>
 </manifest>

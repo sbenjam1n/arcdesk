@@ -28,6 +28,14 @@ class DisplayChooserTest {
         assertNull(DisplayChooser.chooseDisplay(listOf(phone, emulator.copy(presentation = false))))
     }
 
+    @Test fun theAppsOwnDisplaysAreNeverChosen() {
+        // the phone's mirror: a presentation display with more pixels than the glasses (9.1)
+        val mirror = display(12, "arcdesk-mirror-0", presentation = true, DisplayMode(9, 1080, 2400, 60f))
+        assertEquals(2, DisplayChooser.chooseDisplay(listOf(phone, emulator, mirror))?.id)
+        assertEquals(2, DisplayChooser.chooseDisplay(listOf(phone, emulator, mirror), rememberedName = "arcdesk-mirror-0")?.id)
+        assertNull(DisplayChooser.chooseDisplay(listOf(phone, mirror)))
+    }
+
     @Test fun anyPresentationDisplayWhenThereAreNoGlasses() {
         assertEquals(2, DisplayChooser.chooseDisplay(listOf(phone, emulator))?.id)
     }

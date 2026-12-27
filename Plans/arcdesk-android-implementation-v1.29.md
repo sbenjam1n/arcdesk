@@ -1,9 +1,9 @@
 # ArcDesk for Android: Implementation Index
 
-Index Version: 1.28
+Index Version: 1.29
 Created: 2026-12-14
 Updated: 2026-12-27
-Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). ~~The filter can take a slow steady turn for gyro bias (section 5).~~ **[v1.24]** Fixed: a slowing or quickening turn is no longer taken for gyro bias (execution plan 1.12, section 5). **[v1.16]** VNC screens are built (execution plan 5.6): each remote monitor in its own texture (section 8.4), and TigerVNC's cursor rules recorded (section 8.7). **[v1.17]** Terminal screens are built (execution plan 5.7): tmux over SSH renders and scrolls smoothly in the emulator (section 11). **[v1.18]** Input and gaze focus are built (execution plan 5.8): typing reaches the screen you look at in the emulator (section 15). **[v1.19]** Secrets are encrypted with a Keystore key (execution plan 5.10, section 12). **[v1.20]** The phone UI is built (execution plan 5.9): every screen field can be edited live (sections 16 and 17). **[v1.21]** Discovery and Wake-on-LAN are built (execution plan 5.11, section 8.9). **[v1.22]** The glasses' USB driver is built and tested against fake devices for every failure mode F1 to F6 (execution plan 5.12, sections 5 and 26); not yet run on real glasses. **[v1.23]** The Glasses USB Probe (S11) is built: one tap on the Status tab, a report to share (execution plan 6.1, section 26). **[v1.24]** The filter no longer takes a slowing turn for gyro bias (execution plan 1.12, section 5). **[v1.25]** The L4 dongle design study is written (execution plan 6.5, section 26.4). **[v1.26]** Web screens are built: a page browsed with the trackpad and keyboard in the emulator (execution plan 9.2, section 13). **[v1.27]** The PDF screen is built, and the first navigation key after a touch is no longer lost (execution plan 9.5, sections 13 and 15). **[v1.28]** Video screens are built with the platform player; 1080p60 waits for the phone (execution plan 9.3, section 13).
+Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). ~~The filter can take a slow steady turn for gyro bias (section 5).~~ **[v1.24]** Fixed: a slowing or quickening turn is no longer taken for gyro bias (execution plan 1.12, section 5). **[v1.16]** VNC screens are built (execution plan 5.6): each remote monitor in its own texture (section 8.4), and TigerVNC's cursor rules recorded (section 8.7). **[v1.17]** Terminal screens are built (execution plan 5.7): tmux over SSH renders and scrolls smoothly in the emulator (section 11). **[v1.18]** Input and gaze focus are built (execution plan 5.8): typing reaches the screen you look at in the emulator (section 15). **[v1.19]** Secrets are encrypted with a Keystore key (execution plan 5.10, section 12). **[v1.20]** The phone UI is built (execution plan 5.9): every screen field can be edited live (sections 16 and 17). **[v1.21]** Discovery and Wake-on-LAN are built (execution plan 5.11, section 8.9). **[v1.22]** The glasses' USB driver is built and tested against fake devices for every failure mode F1 to F6 (execution plan 5.12, sections 5 and 26); not yet run on real glasses. **[v1.23]** The Glasses USB Probe (S11) is built: one tap on the Status tab, a report to share (execution plan 6.1, section 26). **[v1.24]** The filter no longer takes a slowing turn for gyro bias (execution plan 1.12, section 5). **[v1.25]** The L4 dongle design study is written (execution plan 6.5, section 26.4). **[v1.26]** Web screens are built: a page browsed with the trackpad and keyboard in the emulator (execution plan 9.2, section 13). **[v1.27]** The PDF screen is built, and the first navigation key after a touch is no longer lost (execution plan 9.5, sections 13 and 15). **[v1.28]** Video screens are built with the platform player; 1080p60 waits for the phone (execution plan 9.3, section 13). **[v1.29]** The phone mirror is built; the glasses' display chooser skips the app's own displays (execution plan 9.1, section 13).
 Scope: an Android app that turns display glasses connected to a phone into a workspace of floating, head-anchored screens. Remote desktops over VNC are a first-class screen source.
 
 ---
@@ -537,8 +537,25 @@ Idea: run `arcdesk host` on the computer. It reuses desktop ArcDesk's virtual-di
 - Constraints:
   - Consent is required each session.
   - Android 14+ requires a foreground service of type `mediaProjection`.
-  - Newer Android versions allow sharing a single app. [VERIFY versions.]
+  - Newer Android versions allow sharing a single app. ~~[VERIFY versions.]~~ **[v1.29]** Android 14 (API 34) added `MediaProjectionConfig`. ArcDesk asks for the whole screen with it (`createConfigForDefaultDisplay`). On the emulator (Android 16) the dialog says "Share your screen with ArcDesk?" with "Share entire screen"; Android 10 to 13 say "Start now".
 - Touch input goes to the phone itself, which is natural because the mirrored content *is* the phone.
+- **[v1.29]** Built (execution plan 9.1), as a `mirror` screen:
+  - Before consent the screen waits (`mirrorState=waiting`). The panel's "Show the phone's screen" button, under a mirror screen's source, opens the system's consent dialog.
+  - The service takes the projection. It first claims the `mediaProjection` foreground type with `connectedDevice`, which Android 14 requires before the projection is taken.
+  - One projection makes one virtual display (`arcdesk-mirror-N`, `AUTO_MIRROR`, the phone's density) at the screen's pixel size. Android scales the phone into it with its shape kept, so a portrait phone in a landscape screen has bars at the sides.
+    - Give a mirror screen the phone's pixel size (for example `width_px` 1080, `height_px` 2400) to fill it.
+  - The virtual display renders straight into the screen's `SurfaceTexture`: the source is external, with no upload (`mb=0.0`). Frames come only when the phone's screen changes.
+  - A rebuild of the glasses' picture gives the same virtual display the new Surface, so it doesn't ask again.
+  - Ending:
+    - The user can stop sharing from the status bar (Android 15 and later: a red chip, then "Stop sharing"). The mirror stops (`mirrorState=stopped`), the glasses go on, and the panel's button asks again.
+    - Removing the last mirror screen ends the capture too.
+    - Either way the service drops the `mediaProjection` foreground type.
+  - **[v1.29]** The glasses' display chooser skips displays the app made (names starting `arcdesk-`).
+    - The mirror's virtual display is a presentation display with more pixels (1080×2400) than the glasses (1920×1080).
+    - Without the skip, a rebuild of the glasses' picture moved it onto the mirror's display, feeding the picture back into itself. The emulator showed this.
+  - Not done:
+    - Apps that mark their windows secure (`FLAG_SECURE`: banking, DRM video) show black in the mirror, as in any screen recording.
+    - Audio isn't captured. The phone plays its own sound.
 
 ### Web screens
 
@@ -823,7 +840,7 @@ All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
 
 ### Phase 4: Local sources
 
-- [ ] Phone mirror (MediaProjection).
+- [ ] Phone mirror (MediaProjection). **[v1.29]** Built; on the XP8 still to check (section 13).
 - [ ] Web screens (app-owned virtual display + WebView).
 - [ ] Video ~~(Media3)~~. **[v1.28]** Built with the platform player; 1080p60 on a phone still to check.
 - [ ] Workspaces (section 16).
@@ -1225,6 +1242,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-27 | 1.29 | Section 13: the phone mirror built (consent from the panel, a projection's one virtual display into the screen's texture, the foreground type claimed and dropped, stopping from the status bar); the display chooser skips the app's own displays (the mirror's is a bigger presentation display, and the picture had moved onto it); the single-app sharing [VERIFY] answered (API 34). |
 | 2026-12-27 | 1.28 | Section 13: video screens built with the platform `MediaPlayer` (not Media3: no new library, same decoder path); rebuilds reattach with a seek; video-player keys; the picker takes PDFs and videos; emulator frame rates and why 1080p60 waits for a phone. Section 18: Media3 not used yet. |
 | 2026-12-27 | 1.27 | Section 13: PDF screen built (execution plan 9.5): `PdfRenderer` onto the screen's `SurfaceTexture`, fit to width (11 pt at 0.33° on the default screen), scroll, pages, zoom, picker with a kept grant; web status keys prefixed. Section 15: the first navigation key after a touch is no longer lost (a focus holder); the trackpad takes focus in touch mode. |
 | 2026-12-27 | 1.26 | Section 13: web screens built (execution plan 9.2): a private virtual display with a WebView in a `Presentation`, kept across rebuilds; tap, hover, wheel, keys and inserted text; cleartext HTTP allowed. |

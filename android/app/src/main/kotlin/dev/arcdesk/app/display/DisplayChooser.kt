@@ -30,11 +30,18 @@ object DisplayChooser {
     fun looksLikeGlasses(name: String): Boolean = name.lowercase().let { n -> GLASSES_NAMES.any { it in n } }
 
     /**
+     * The start of the names of displays ArcDesk makes itself (web pages, the phone's mirror). The
+     * mirror's is a presentation display, bigger than the glasses: drawing the glasses' picture on it
+     * would feed the picture back into itself.
+     */
+    const val OWN_PREFIX = "arcdesk-"
+
+    /**
      * The display to draw on, or null when there is none. Order: the display the user picked before
      * ([rememberedName]), then known glasses, then any other presentation display; ties go to the larger one.
      */
     fun chooseDisplay(displays: List<DisplayInfo>, rememberedName: String? = null): DisplayInfo? =
-        displays.filter { it.id != DEFAULT_DISPLAY && it.presentation }
+        displays.filter { it.id != DEFAULT_DISPLAY && it.presentation && !it.name.startsWith(OWN_PREFIX) }
             .maxWithOrNull(
                 compareBy<DisplayInfo> { rememberedName != null && it.name == rememberedName }
                     .thenBy { looksLikeGlasses(it.name) }

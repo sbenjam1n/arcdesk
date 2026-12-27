@@ -67,6 +67,9 @@ class MainActivity : Activity() {
     private var filePicked: ((String) -> Unit)? = null
     /** The picked file's source, until the service is there to take it. */
     private var fileSource: String? = null
+    /** The consent to capture the phone's screen, until the service is there to take it. */
+    private var mirrorConsent: Pair<Int, Intent>? = null
+
     /** Holds focus when no field does, so no key is spent on leaving touch mode (see onCreate). */
     private lateinit var keySink: View
 
@@ -74,6 +77,7 @@ class MainActivity : Activity() {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             service = (binder as? ArcDeskService.LocalBinder)?.service
             deliverFile()
+            deliverMirror()
         }
         override fun onServiceDisconnected(name: ComponentName?) {
             service = null
@@ -181,7 +185,7 @@ class MainActivity : Activity() {
                 addView(status)
             })
         }
-        panel = PanelView(this, ::pickFile) { service }
+        panel = PanelView(this, ::pickFile, ::askMirror) { service }
         hosts = HostsView(this) { service }
         tabs["panel"] = panel
         tabs["input"] = inputTab
@@ -253,8 +257,36 @@ class MainActivity : Activity() {
         startActivityForResult(pick, PICK_FILE)
     }
 
+    /**
+     * Asks to capture the phone's screen for a mirror screen (9.1): the system's consent dialog, each
+     * session. On Android 14 and later the whole screen is asked for (not one app).
+     */
+    private fun askMirror() {
+        val mpm = getSystemService(android.media.projection.MediaProjectionManager::class.java)
+        val ask = if (Build.VERSION.SDK_INT >= 34) {
+            mpm.createScreenCaptureIntent(android.media.projection.MediaProjectionConfig.createConfigForDefaultDisplay())
+        } else {
+            mpm.createScreenCaptureIntent()
+        }
+        startActivityForResult(ask, ASK_MIRROR)
+    }
+
+    private fun deliverMirror() {
+        val (code, data) = mirrorConsent ?: return
+        val s = service ?: return
+        mirrorConsent = null
+        s.startMirror(code, data)
+    }
+
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == ASK_MIRROR) {
+            if (resultCode == RESULT_OK && data != null) {
+                mirrorConsent = resultCode to data
+                deliverMirror()
+            }
+            return
+        }
         if (requestCode != PICK_FILE) return
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) {
@@ -416,3 +448,4 @@ class MainActivity : Activity() {
 }
 
 private const val PICK_FILE = 95
+private const val ASK_MIRROR = 91

@@ -21,6 +21,7 @@ import dev.arcdesk.app.R
 import dev.arcdesk.core.Config
 import dev.arcdesk.core.Panel
 import dev.arcdesk.core.ScreenConfig
+import dev.arcdesk.core.Source
 import dev.arcdesk.core.fovFromDiagonal
 
 /**
@@ -37,6 +38,8 @@ class PanelView(
     context: Context,
     /** Asks for a file on the phone (a PDF or a video) and gives its source (`pdf:content://...`); null where there's no picker. */
     private val pickFile: (((String) -> Unit) -> Unit)? = null,
+    /** Asks the user to let the phone's screen be captured, for a mirror screen; null where it can't. */
+    private val askMirror: (() -> Unit)? = null,
     private val service: () -> ArcDeskService?,
 ) : ScrollView(context) {
     private var cfg: Config? = null
@@ -214,6 +217,9 @@ class PanelView(
             }
             addView(res)
         })
+        if (sc.sourceSpec is Source.Mirror) askMirror?.let { ask ->
+            editor.addView(button(context.getString(R.string.share_phone_screen), "screen.mirror") { ask() })
+        }
         rows = Panel.SCREEN.map { s ->
             SliderRow(context, s, "screen.${s.key}") { v -> editScreen(i) { Panel.set(it, s.key, v) } }.also { it.set(Panel.get(sc, s.key)); editor.addView(it) }
         }
