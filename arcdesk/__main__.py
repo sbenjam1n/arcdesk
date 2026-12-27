@@ -352,7 +352,7 @@ def cmd_host(a) -> int:
     if a.port:
         cfg.control_port = a.port
     from .host import run
-    return run(cfg, run_for=a.run_for, json_path=a.json, serve=not a.no_api)
+    return run(cfg, run_for=a.run_for, json_path=a.json, serve=not a.no_api, vnc=not a.no_vnc, vnc_port=a.vnc_port)
 
 
 def cmd_init(a) -> int:
@@ -442,6 +442,8 @@ def main(argv=None) -> int:
     h.add_argument("--run-for", type=float, default=0.0, help="put the displays back after N seconds")
     h.add_argument("--port", type=int, help="port of the layout API, GET /api/host (default: the control port, 7700)")
     h.add_argument("--no-api", action="store_true", help="don't serve the layout")
+    h.add_argument("--vnc-port", type=int, default=5901, help="X11: the first display's VNC port (the next ones follow)")
+    h.add_argument("--no-vnc", action="store_true", help="X11: don't start a VNC server for each display")
     h.set_defaults(fn=cmd_host)
 
     i = sub.add_parser("init", help="write a default config file")

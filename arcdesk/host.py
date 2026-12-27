@@ -3,7 +3,8 @@
 Makes the config's (or a preset's) virtual screens as real virtual displays on this computer, with
 no glasses attached, so that a VNC server can serve them to the phone. Nothing is captured or drawn
 here. Each display's place on the desktop and the screen's place in the room (yaw, pitch, distance,
-width) make the layout: printed, and written as JSON with `--json` for the phone (11.2 serves it).
+width) make the layout: printed, written as JSON with `--json`, and served as GET /api/host (11.2).
+On X11 each display also gets its own VNC server, on this machine only (11.4, `serve_x11`).
 
 Everything is put back on exit (Ctrl+C, SIGTERM, SIGHUP, or `--run-for`), with the same guarantees
 as `arcdesk run`: on macOS the arrangement is per session and macOS restores it even after a crash;
@@ -42,7 +43,7 @@ def layout(screens: list[ScreenConfig], made: dict, platform: str) -> dict:
             "x": x, "y": y, "w": w, "h": h, "width_px": sc.width_px, "height_px": sc.height_px,
             "yaw": sc.yaw, "pitch": sc.pitch, "distance": sc.distance, "width": sc.width,
             "curvature": sc.curvature,
-            "vnc_port": None,          # not served yet: a VNC server for each display comes with 11.3 and 11.4
+            "vnc_port": None,          # filled in when the display is served (X11: 11.4; macOS: 11.3)
         })
     return {"platform": platform, "displays": out}
 
@@ -50,8 +51,9 @@ def layout(screens: list[ScreenConfig], made: dict, platform: str) -> dict:
 def describe(lay: dict) -> list[str]:
     lines = []
     for d in lay["displays"]:
+        served = f", VNC on 127.0.0.1:{d['vnc_port']}" if d.get("vnc_port") else ""
         lines.append(f"{d['name']:<12} {d['width_px']}x{d['height_px']} at {d['x']},{d['y']}  "
-                     f"({d['display']})  yaw {d['yaw']:g} pitch {d['pitch']:g}, {d['width']:g} m wide at {d['distance']:g} m")
+                     f"({d['display']})  yaw {d['yaw']:g} pitch {d['pitch']:g}, {d['width']:g} m wide at {d['distance']:g} m{served}")
     return lines
 
 
@@ -70,7 +72,8 @@ class HostApi:
         return {"hosting": self.layout is not None, "displays": len(self.host_layout()["displays"])}
 
 
-def run(cfg: Config, run_for: float = 0.0, json_path: str | None = None, displays=None, serve: bool = True) -> int:
+def run(cfg: Config, run_for: float = 0.0, json_path: str | None = None, displays=None, serve: bool = True,
+        vnc: bool = True, vnc_port: int = 5901) -> int:
     screens = [s for s in cfg.screens if s.source == "virtual"]
     if not screens:
         print("no virtual screens to host: use --preset (e.g. triple) or screens with \"source\": \"virtual\"",
@@ -101,6 +104,7 @@ def run(cfg: Config, run_for: float = 0.0, json_path: str | None = None, display
                   "use --port, or --no-api", file=sys.stderr)
             return 1
     d = displays or platform_displays(cfg)
+    servers = None
     try:
         try:
             made = d.create_virtual(screens)
@@ -108,6 +112,21 @@ def run(cfg: Config, run_for: float = 0.0, json_path: str | None = None, display
             print(f"arcdesk host: {e}", file=sys.stderr)
             return 1
         lay = layout(screens, made, "macos" if sys.platform == "darwin" else "x11")
+        if vnc and lay["platform"] == "x11":
+            from . import serve_x11
+            if serve_x11.available():
+                servers = serve_x11.X11Vnc(vnc_port)
+                try:
+                    ports = servers.start(lay["displays"])
+                except RuntimeError as e:
+                    print(f"arcdesk host: {e}", file=sys.stderr)
+                    return 1
+                for disp in lay["displays"]:
+                    disp["vnc_port"] = ports[disp["name"]]
+                lay["vnc_host"] = "127.0.0.1"
+            else:
+                print("x11vnc is not installed, so the displays aren't served (vnc_port stays null); "
+                      "install it (e.g. `sudo apt install x11vnc`) or point your own VNC server at them")
         api.layout = lay
         if server:
             server.start()
@@ -125,6 +144,8 @@ def run(cfg: Config, run_for: float = 0.0, json_path: str | None = None, display
     finally:
         if server:
             server.stop()
+        if servers:
+            servers.stop()
         d.close()
         for sig, h in old.items():
             signal.signal(sig, h)
