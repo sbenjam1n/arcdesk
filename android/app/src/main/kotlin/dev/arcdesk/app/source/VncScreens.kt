@@ -116,7 +116,8 @@ class VncScreens(
  * monitors than a server has asks it for that many (mode C), each the size of the screen that shows
  * it. Passwords come with Keystore-backed secrets (5.10): until then only hosts without one connect.
  */
-class VncHub(config: Config) {
+/** The config's VNC hosts; [password] gives a host's password by its id, when the server asks. */
+class VncHub(config: Config, password: (String) -> String? = { null }) {
     val hosts: List<VncScreens>
     /** Problems with the config's VNC screens, for the status. */
     val notes = mutableListOf<String>()
@@ -139,7 +140,7 @@ class VncHub(config: Config) {
                 val sc = indexed.firstOrNull { it.first == k }?.second ?: indexed.first().second
                 sc.widthPx to sc.heightPx
             }
-            VncScreens(id, host.address, host.effectivePort, screens.map { (i, s) -> config.screens[i].name to s.screen }, want).also { v ->
+            VncScreens(id, host.address, host.effectivePort, screens.map { (i, s) -> config.screens[i].name to s.screen }, want, password = { password(id) }).also { v ->
                 screens.forEachIndexed { k, (i, _) -> byScreen[i] = v.monitors[k].source }
             }
         }

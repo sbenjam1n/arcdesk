@@ -32,10 +32,14 @@ import dev.arcdesk.app.input.InputTarget
 import dev.arcdesk.app.input.TermTarget
 import dev.arcdesk.app.input.VncTarget
 import dev.arcdesk.app.term.FileKnownHosts
-import dev.arcdesk.app.term.FileSshKeyStorage
 import dev.arcdesk.app.term.TermHub
 import dev.arcdesk.app.term.TermSource
+import dev.arcdesk.app.secrets.KeystoreCipher
+import dev.arcdesk.app.secrets.SecretStore
+import dev.arcdesk.app.secrets.SecureSshKeyStorage
+import dev.arcdesk.core.Host
 import dev.arcdesk.core.ssh.HostKeyPrompt
+import dev.arcdesk.core.ssh.SshAuth
 import dev.arcdesk.core.ssh.SshKeyInfo
 import dev.arcdesk.core.ssh.SshKeyType
 import dev.arcdesk.core.ssh.SshKeys
@@ -151,9 +155,19 @@ class ArcDeskService : Service() {
     private var sshTrust = emptySet<String>()
     /** Host keys seen but not trusted: "host:port type fingerprint". */
     private val sshAsked = java.util.concurrent.CopyOnWriteArraySet<String>()
-    private val sshKeys by lazy { SshKeys(FileSshKeyStorage(File(filesDir, "ssh/keys"))) }
+    /**
+     * Passwords, passphrases and private keys, encrypted with a key that stays in the Android
+     * Keystore (5.10, index R§12). Secrets in `files/secrets-import` are taken in at each start.
+     */
+    private val secrets by lazy { SecretStore(File(filesDir, "secrets"), KeystoreCipher()) }
+    private val keyStorage by lazy { SecureSshKeyStorage(File(filesDir, "ssh/keys"), secrets) }
+    private val sshKeys by lazy { SshKeys(keyStorage) }
+    /** Secrets taken in from import files since the service started. */
+    private var imported = 0
+    /** The last problem with the secrets, without its message (which might quote one). */
+    @Volatile private var secretsNote: String? = null
     private val knownHosts by lazy { FileKnownHosts(File(filesDir, "ssh/known_hosts")) }
-    /** The app's own SSH key, made on first use (index SSH-06; Keystore-encrypted in 5.10). */
+    /** The app's own SSH key, made on first use (index SSH-06), kept encrypted (5.10). */
     @Volatile private var sshKey: SshKeyInfo? = null
     private val started = SystemClock.elapsedRealtimeNanos()
 
@@ -200,10 +214,11 @@ class ArcDeskService : Service() {
             dismiss()
         }
         if (bridgeChanged) startBridge(newBridge)
-        if (vnc == null || config != oldConfig) startVnc()
+        val newSecrets = importSecrets() > 0
+        if (vnc == null || config != oldConfig || newSecrets) startVnc()
         // without the extra, the fingerprints passed before still hold
         val newTrust = intent?.getStringExtra("sshTrust")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: sshTrust
-        if (term == null || config != oldConfig || newTrust != sshTrust) { startTerminals(newTrust); startInput() }
+        if (term == null || config != oldConfig || newTrust != sshTrust || newSecrets) { startTerminals(newTrust); startInput() }
         intent?.getStringExtra("vncPointer")?.split(',')?.mapNotNull { it.trim().toIntOrNull() }?.takeIf { it.size == 2 }?.let { (x, y) ->
             vnc?.hosts?.forEach { it.placePointer(x, y) }
         }
@@ -308,7 +323,8 @@ class ArcDeskService : Service() {
     /** Connects to the VNC hosts the config's screens show (closing the previous ones). */
     private fun startVnc() {
         vnc?.close()
-        vnc = VncHub(config).also { it.start() }
+        vnc = VncHub(config) { id -> secret(SecretStore.password("vnc", id))?.let { String(it).also { _ -> it.fill('\u0000') } } }
+            .also { it.start() }
     }
 
     /** Routes input to the VNC monitors and terminals the config's screens show. */
@@ -329,7 +345,30 @@ class ArcDeskService : Service() {
         }
         val wanted = config.screens.any { Source.parse(it.source) is Source.Ssh }
         val key = if (wanted) appKey() else null
-        term = TermHub(config, { h -> key?.let { sshKeys.auth(h.user, it.id) } }, knownHosts, prompt).also { it.start() }
+        val auth = { h: Host ->
+            val pw = SecretStore.password("ssh", h.id)
+            if (has(pw)) SshAuth.Password(h.user) { secret(pw) ?: CharArray(0) }
+            else key?.let { k -> sshKeys.auth(h.user, k.id) { secret(SecretStore.passphrase(k.id)) } }
+        }
+        term = TermHub(config, auth, knownHosts, prompt).also { it.start() }
+    }
+
+    /** Takes in an import file's secrets, if there is one (see [secrets]). */
+    private fun importSecrets(): Int = try {
+        secrets.import(File(filesDir, "secrets-import")).also { imported += it }
+    } catch (e: Exception) {
+        secretsNote = "import: ${e.javaClass.simpleName}"       // never the message: it may quote the file
+        0
+    }
+
+    private fun has(name: String): Boolean = runCatching { secrets.has(name) }.getOrDefault(false)
+
+    /** A secret's characters, or null if it is missing or can't be decrypted. */
+    private fun secret(name: String): CharArray? = try {
+        secrets.chars(name)
+    } catch (e: Exception) {
+        secretsNote = "$name: ${e.javaClass.simpleName}"
+        null
     }
 
     private fun appKey(): SshKeyInfo? = sshKey ?: try {
@@ -477,6 +516,13 @@ class ArcDeskService : Service() {
                             (st.lastError?.let { " vncError=${it.replace(' ', '_')}" } ?: ""),
                     )
                 }
+            }
+            if (vnc?.hosts?.isNotEmpty() == true || term != null) {
+                val names = runCatching { secrets.names() }.getOrDefault(emptyList())
+                appendLine(
+                    "secrets count=${names.size} names=${names.joinToString(",").ifEmpty { "-" }} imported=$imported" +
+                        " migrated=${runCatching { keyStorage.migrated }.getOrDefault(0)}" + (secretsNote?.let { " secretsError=$it" } ?: ""),
+                )
             }
             term?.let { hub ->
                 hub.notes.forEach { appendLine("termNote=${it.replace(' ', '_')}") }

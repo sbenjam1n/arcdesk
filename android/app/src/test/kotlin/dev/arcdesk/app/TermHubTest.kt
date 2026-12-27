@@ -1,7 +1,6 @@
 package dev.arcdesk.app
 
 import dev.arcdesk.app.term.FileKnownHosts
-import dev.arcdesk.app.term.FileSshKeyStorage
 import dev.arcdesk.app.term.TermHub
 import dev.arcdesk.app.term.TermSource
 import dev.arcdesk.core.Config
@@ -10,9 +9,6 @@ import dev.arcdesk.core.ScreenConfig
 import dev.arcdesk.core.ssh.HostKey
 import dev.arcdesk.core.ssh.InMemoryKnownHosts
 import dev.arcdesk.core.ssh.SshAuth
-import dev.arcdesk.core.ssh.SshKeyType
-import dev.arcdesk.core.ssh.SshKeys
-import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -87,17 +83,7 @@ class TermHubTest {
         src.close()
     }
 
-    @Test fun keysAndHostKeysSurviveARestart() {
-        val dir = tmp.newFolder("keys")
-        val info = SshKeys(FileSshKeyStorage(dir)).generate(SshKeyType.ED25519, "arcdesk")
-        val again = FileSshKeyStorage(dir)
-        assertEquals(listOf(info), again.list())
-        assertTrue(again.privateKey(info.id)!!.decodeToString().startsWith("-----BEGIN OPENSSH PRIVATE KEY-----"))
-        SshKeys(again).auth("me", info.id)
-        again.delete(info.id)
-        assertTrue(FileSshKeyStorage(dir).list().isEmpty())
-        assertArrayEquals(emptyArray<String>(), dir.list())
-
+    @Test fun hostKeysSurviveARestart() {
         val file = tmp.root.resolve("ssh/known_hosts")
         val key = HostKey("ssh-ed25519", "SHA256:abc")
         FileKnownHosts(file).apply { add("Box.local", 22, key); add("box.local", 22, key); add("box.local", 2222, HostKey("ssh-rsa", "SHA256:def")) }
