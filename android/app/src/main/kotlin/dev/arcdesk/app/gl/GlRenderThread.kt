@@ -28,19 +28,17 @@ class FrameStats {
 
 /**
  * Draws on one [Surface] with its own EGL context and GLES 3 (decision D3), one frame per
- * Choreographer callback. For now (execution plan 5.1) a frame is a solid colour; the screen
- * renderer comes in 5.2. Choreographer follows the default display's vsync, which is the pacing
- * question of spike S2 (risk R2): [FrameStats] records what we actually get.
+ * Choreographer callback, with [drawer] doing the drawing. Choreographer follows the default
+ * display's vsync, which is the pacing question of spike S2 (risk R2): [FrameStats] records what
+ * we actually get.
  */
 class GlRenderThread(
     private val surface: Surface,
-    private val clearArgb: Int,
+    private val drawer: FrameDrawer,
     val stats: FrameStats = FrameStats(),
 ) : Thread("arcdesk-gl") {
     @Volatile private var handler: Handler? = null
     @Volatile private var running = true
-    @Volatile private var pendingWidth = 0
-    @Volatile private var pendingHeight = 0
 
     private var dpy: EGLDisplay = EGL14.EGL_NO_DISPLAY
     private var ctx: EGLContext = EGL14.EGL_NO_CONTEXT
@@ -50,11 +48,8 @@ class GlRenderThread(
     private var windowFrames = 0
     private var windowMaxGap = 0L
     private var lastFrame = 0L
-
-    fun resize(width: Int, height: Int) {
-        pendingWidth = width
-        pendingHeight = height
-    }
+    private var drawerReady = false
+    private val size = IntArray(2)
 
     /** Stops drawing and releases EGL; returns once the surface is no longer in use. */
     fun shutdown() {
@@ -67,6 +62,8 @@ class GlRenderThread(
         Looper.prepare()
         try {
             initEgl()
+            drawer.init()
+            drawerReady = true
         } catch (e: RuntimeException) {
             stats.error = e.message
             releaseEgl()
@@ -111,18 +108,21 @@ class GlRenderThread(
     }
 
     private fun drawFrame() {
-        val w = pendingWidth
-        val h = pendingHeight
-        if (w > 0 && h > 0) {
-            stats.width = w
-            stats.height = h
-            GLES30.glViewport(0, 0, w, h)
+        EGL14.eglQuerySurface(dpy, surf, EGL14.EGL_WIDTH, size, 0)
+        EGL14.eglQuerySurface(dpy, surf, EGL14.EGL_HEIGHT, size, 1)
+        val w = size[0]
+        val h = size[1]
+        if (w <= 0 || h <= 0) return
+        stats.width = w
+        stats.height = h
+        try {
+            drawer.draw(w, h)
+        } catch (e: RuntimeException) {
+            stats.error = "draw: ${e.message}"
+            running = false
+            Looper.myLooper()?.quit()
+            return
         }
-        GLES30.glClearColor(
-            (clearArgb shr 16 and 0xff) / 255f, (clearArgb shr 8 and 0xff) / 255f,
-            (clearArgb and 0xff) / 255f, (clearArgb ushr 24) / 255f,
-        )
-        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         if (!EGL14.eglSwapBuffers(dpy, surf)) {
             stats.error = "eglSwapBuffers failed: ${eglError()}"
             running = false
@@ -150,6 +150,14 @@ class GlRenderThread(
 
     private fun releaseEgl() {
         if (dpy == EGL14.EGL_NO_DISPLAY) return
+        if (drawerReady) {
+            drawerReady = false
+            try {
+                drawer.release()                    // still current: GL objects go with the context anyway
+            } catch (e: RuntimeException) {
+                stats.error = "release: ${e.message}"
+            }
+        }
         EGL14.eglMakeCurrent(dpy, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_SURFACE, EGL14.EGL_NO_CONTEXT)
         if (surf != EGL14.EGL_NO_SURFACE) EGL14.eglDestroySurface(dpy, surf)
         if (ctx != EGL14.EGL_NO_CONTEXT) EGL14.eglDestroyContext(dpy, ctx)

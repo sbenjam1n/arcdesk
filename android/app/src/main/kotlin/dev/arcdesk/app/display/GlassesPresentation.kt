@@ -8,6 +8,7 @@ import android.view.Display
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import android.view.WindowManager
+import dev.arcdesk.app.gl.FrameDrawer
 import dev.arcdesk.app.gl.FrameStats
 import dev.arcdesk.app.gl.GlRenderThread
 
@@ -19,7 +20,8 @@ class GlassesPresentation(
     context: Context,
     display: Display,
     private val modeId: Int,
-    private val clearArgb: Int,
+    /** Makes the drawer for each new surface (a surface can be destroyed and created again). */
+    private val drawer: () -> FrameDrawer,
     val stats: FrameStats,
 ) : Presentation(context, display) {
     private var renderer: GlRenderThread? = null
@@ -35,11 +37,11 @@ class GlassesPresentation(
         view.setBackgroundColor(Color.TRANSPARENT)
         view.holder.addCallback(object : SurfaceHolder.Callback {
             override fun surfaceCreated(holder: SurfaceHolder) {
-                renderer = GlRenderThread(holder.surface, clearArgb, stats).also { it.start() }
+                renderer = GlRenderThread(holder.surface, drawer(), stats).also { it.start() }
             }
 
             override fun surfaceChanged(holder: SurfaceHolder, format: Int, width: Int, height: Int) {
-                renderer?.resize(width, height)
+                // the render thread asks EGL for the size every frame
             }
 
             override fun surfaceDestroyed(holder: SurfaceHolder) {

@@ -73,6 +73,24 @@ class ArcDeskServiceTest {
         assertEquals(second, shownPresentation()?.display?.displayId)
     }
 
+    /**
+     * Android cancels a Presentation when its display changes size (`Presentation.handleDisplayChanged`),
+     * as the glasses' does between 2D and side-by-side 3D. Robolectric doesn't, so this cancels it the
+     * same way; the emulator check resizes a real display.
+     */
+    @Test fun showsItAgainWhenAndroidTakesItDown() {
+        val id = addGlasses()
+        val service = Robolectric.buildService(ArcDeskService::class.java).create().startCommand(0, 1).get()
+        val before = shownPresentation()!!
+        before.cancel()
+        ShadowLooper.idleMainLooper()
+        val after = shownPresentation()
+        assertNotNull("a new presentation is shown", after)
+        assertTrue(after !== before)
+        assertEquals(id, after!!.display.displayId)
+        assertTrue(service.statusText(), "presentation=shown display=$id" in service.statusText())
+    }
+
     @Test fun stoppingTheServiceTakesThePresentationDown() {
         addGlasses()
         val controller = Robolectric.buildService(ArcDeskService::class.java).create().startCommand(0, 1)

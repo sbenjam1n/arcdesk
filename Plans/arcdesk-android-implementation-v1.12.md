@@ -1,9 +1,9 @@
 # ArcDesk for Android: Implementation Index
 
-Index Version: 1.11
+Index Version: 1.12
 Created: 2026-12-14
 Updated: 2026-12-26
-Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done).
+Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6).
 Scope: an Android app that turns display glasses connected to a phone into a workspace of floating, head-anchored screens. Remote desktops over VNC are a first-class screen source.
 
 ---
@@ -255,6 +255,7 @@ Port these from `arcdesk/devices/rayneo.py` and `arcdesk/devices/xreal.py`:
 
 - Choose the glasses' mode with `WindowManager.LayoutParams.preferredDisplayModeId`: 1920×1080 at 120 Hz, or 3840×1080 side-by-side for stereo after RayNeo command `0x06`.
 - [VERIFY that Android exposes the 120 Hz mode.]
+- **[v1.12]** A display's size change can dismiss a `Presentation` (`Presentation` reacts to metrics changes). On the emulator (Android 16), resizing from 1920×1080 to 3840×1080 did not dismiss it. The service shows it again whenever Android takes it down, so the 2D ↔ 3D switch works either way. The XP8 (Android 10) is the one to check.
 
 ### Renderer
 
@@ -263,6 +264,7 @@ Port these from `arcdesk/devices/rayneo.py` and `arcdesk/devices/xreal.py`:
   - footprint-adaptive supersampling (4 to 16 samples),
   - light sharpening,
   - stereo views offset by `ipd_mm`.
+- **[v1.12]** Ported (execution plan 5.2). The shader is the same maths in GLSL ES 3.00, sampling 2D textures only, because GLES has no rectangle textures. On the emulator its frames match desktop ArcDesk's offscreen frames: mean difference 0.15 of 255 and 48.8 dB for one screen. Stereo, curved and HUD scenes agree too (`compare-render.py`). The comparison found a desktop bug: HUD quads read vertices past their buffer. It is fixed.
 
 ### Frame pacing (risk R2)
 
@@ -1077,6 +1079,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-26 | 1.12 | Section 6: renderer ported and checked frame for frame against the desktop (execution plan 5.2); desktop HUD vertex-count bug noted; display-resize behaviour of `Presentation` on the emulator. |
 | 2026-12-26 | 1.11 | S10 done: a `Presentation` from a foreground service draws on an emulator secondary display, no overlay permission (sections 6, 24.2). First phone recorded: Sonim XP8 with DisplayPort Alt Mode (sections 3, 25.6). Screen-off finding on the emulator (section 16). |
 | 2026-12-25 | 1.10 | VNC-31 done (x11vnc `-clip` and wayvnc on headless Sway added to the Docker matrix); VNC-01/02 checklist item done; R§9 x11vnc `-clip` and wayvnc multi-output verified. |
 | 2026-12-24 | 1.9 | VNC-30 done (Jazzer, 10⁷ inputs per target, one crash found and fixed); R12 notes. |

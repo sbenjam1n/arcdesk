@@ -13,19 +13,31 @@ import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
+import android.os.SystemClock
 import android.view.WindowManager
 import dev.arcdesk.app.display.AndroidDisplays
 import dev.arcdesk.app.display.DisplayChooser
 import dev.arcdesk.app.display.DisplayInfo
 import dev.arcdesk.app.display.DisplayMode
 import dev.arcdesk.app.display.GlassesPresentation
+import dev.arcdesk.app.gl.FrameDrawer
 import dev.arcdesk.app.gl.FrameStats
+import dev.arcdesk.app.gl.Hud
+import dev.arcdesk.app.gl.SolidColourDrawer
+import dev.arcdesk.app.gl.TestSceneDrawer
+import dev.arcdesk.core.Config
+import dev.arcdesk.core.Quat
+import java.io.File
 import java.io.FileDescriptor
 import java.io.PrintWriter
 
 /**
  * Keeps the glasses drawing while the phone UI is closed (execution plan 5.1, R§16). It finds the
  * glasses' display, shows a [GlassesPresentation] on it, and follows displays coming and going.
+ * It draws the config's screens (`files/config.json`, the desktop's format; defaults without it)
+ * with the test pattern until real sources exist (5.2). Start extras: `scene` = `pattern` (default)
+ * or `colour` (5.1's solid colour), `still` = true to stop the pattern's marker at t = 0, and `hud`
+ * to show the overlay without head tracking, e.g. `lost,following,calibrating=0.5,flash` (tests).
  * Foreground service type `connectedDevice`: the glasses are a USB device, and the screens come
  * over the network. `adb shell dumpsys activity service dev.arcdesk.app/.ArcDeskService` prints
  * [statusText], which the emulator and phone checks read.
@@ -34,10 +46,31 @@ class ArcDeskService : Service() {
     companion object {
         private const val CHANNEL = "glasses"
         private const val NOTIFICATION_ID = 1
+        /** The `hud` start extra: comma-separated `lost`, `following`, `flash`, `calibrating=0.5`. */
+        fun parseHud(spec: String?): Hud {
+            var h = Hud()
+            for (part in spec.orEmpty().split(',').map { it.trim() }.filter { it.isNotEmpty() }) {
+                h = when {
+                    part == "lost" -> h.copy(trackerLost = true)
+                    part == "following" -> h.copy(following = true)
+                    part == "flash" -> h.copy(flashUntil = Double.MAX_VALUE)
+                    part.startsWith("calibrating=") -> h.copy(calibrating = part.substringAfter('=').toDoubleOrNull())
+                    else -> h
+                }
+            }
+            return h
+        }
+
         /** The solid colour of execution plan 5.1, until the renderer (5.2) draws real screens. */
         const val TEST_COLOUR = 0xFF2060C0.toInt()
 
-        fun start(context: Context) { context.startForegroundService(Intent(context, ArcDeskService::class.java)) }
+        fun start(context: Context, scene: String? = null, still: Boolean = false, hud: String? = null) {
+            val i = Intent(context, ArcDeskService::class.java)
+            scene?.let { i.putExtra("scene", it) }
+            hud?.let { i.putExtra("hud", it) }
+            i.putExtra("still", still)
+            context.startForegroundService(i)
+        }
         fun stop(context: Context) { context.stopService(Intent(context, ArcDeskService::class.java)) }
     }
 
@@ -52,6 +85,12 @@ class ArcDeskService : Service() {
     private var shownOn: DisplayInfo? = null
     private var shownMode: DisplayMode? = null
     @Volatile private var lastError: String? = null
+    private var scene = "pattern"
+    private var still = false
+    private var hudSpec = ""
+    private var config = Config()
+    private var configNote = "defaults"
+    private val started = SystemClock.elapsedRealtimeNanos()
 
     private val listener = object : DisplayManager.DisplayListener {
         override fun onDisplayAdded(displayId: Int) = update()
@@ -81,8 +120,42 @@ class ArcDeskService : Service() {
             stopSelf()
             return START_NOT_STICKY
         }
+        val newScene = intent?.getStringExtra("scene") ?: "pattern"
+        val newStill = intent?.getBooleanExtra("still", false) ?: false
+        val newHud = intent?.getStringExtra("hud") ?: ""
+        val oldConfig = config
+        loadConfig()
+        if (presentation != null && (newScene != scene || newStill != still || newHud != hudSpec || config != oldConfig)) dismiss()
+        scene = newScene
+        still = newStill
+        hudSpec = newHud
         update()
         return START_NOT_STICKY
+    }
+
+    private fun loadConfig() {
+        val f = File(filesDir, "config.json")
+        if (!f.exists()) {
+            config = Config()
+            configNote = "defaults"
+            return
+        }
+        try {
+            config = Config.fromJson(f.readText())
+            configNote = f.path
+        } catch (e: Exception) {    // a broken file must not stop the glasses: defaults, and say why
+            config = Config()
+            configNote = "defaults (${f.name}: ${e.javaClass.simpleName}: ${e.message})"
+        }
+    }
+
+    private fun drawer(): FrameDrawer = when (scene) {
+        "colour" -> SolidColourDrawer(TEST_COLOUR)
+        else -> {
+            val clock: () -> Double = if (still) ({ 0.0 }) else ({ (SystemClock.elapsedRealtimeNanos() - started) / 1e9 })
+            val hud = parseHud(hudSpec)
+            TestSceneDrawer(config, view = { Quat.IDENTITY }, clock = clock, hud = { hud })   // head tracking steers it in 5.4
+        }
     }
 
     override fun onBind(intent: Intent?): IBinder = binder
@@ -99,12 +172,15 @@ class ArcDeskService : Service() {
         val choice = DisplayChooser.chooseDisplay(AndroidDisplays.all(displays)) ?: return
         val display = displays.getDisplay(choice.id) ?: return
         val mode = DisplayChooser.chooseMode(choice)
-        val p = GlassesPresentation(this, display, mode?.id ?: 0, TEST_COLOUR, FrameStats())
+        val p = GlassesPresentation(this, display, mode?.id ?: 0, ::drawer, FrameStats())
         p.setOnDismissListener {
             if (presentation === p) {
+                // Android took it down, not us: it does that when the display changes size, as the
+                // glasses do between 2D (1920×1080) and side-by-side 3D (3840×1080). Show it again.
                 presentation = null
                 shownOn = null
                 shownMode = null
+                main.post { update() }
             }
         }
         try {
@@ -156,7 +232,9 @@ class ArcDeskService : Service() {
         val shown = shownOn
         if (p != null && shown != null) {
             val s = p.stats
-            appendLine("presentation=shown display=${shown.id} mode=${shownMode}")
+            appendLine("presentation=shown display=${shown.id} requestedMode=${shownMode}")
+            appendLine("scene=$scene still=$still hud=${hudSpec.ifEmpty { "-" }} screens=${config.screens.size} stereo=${config.stereo}")
+            appendLine("config=$configNote")
             appendLine("frames=${s.frames} fps=${"%.1f".format(s.fps)} maxIntervalMs=${"%.1f".format(s.maxIntervalMs)} surface=${s.width}x${s.height}")
             if (s.glRenderer.isNotEmpty()) appendLine("gl=${s.glRenderer}")
             s.error?.let { appendLine("glError=$it") }

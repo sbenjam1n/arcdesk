@@ -170,7 +170,8 @@ class Mesh:
     def __init__(self, data: np.ndarray, stride_floats: int, layout):
         self.vao = GL.glGenVertexArrays(1)
         self.vbo = GL.glGenBuffers(1)
-        self.count = len(data)
+        self.stride = stride_floats
+        self.count = data.size // stride_floats      # vertices, whether data is (n, stride) or flat
         GL.glBindVertexArray(self.vao)
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self.vbo)
         GL.glBufferData(GL.GL_ARRAY_BUFFER, data.nbytes, data, GL.GL_DYNAMIC_DRAW)
@@ -183,7 +184,7 @@ class Mesh:
 
     def update(self, data: np.ndarray) -> None:
         GL.glBindBuffer(GL.GL_ARRAY_BUFFER, self.vbo)
-        self.count = len(data)
+        self.count = data.size // self.stride
         GL.glBufferData(GL.GL_ARRAY_BUFFER, data.nbytes, data, GL.GL_DYNAMIC_DRAW)
 
     def draw(self) -> None:

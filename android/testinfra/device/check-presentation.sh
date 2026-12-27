@@ -47,7 +47,7 @@ sh input keyevent KEYCODE_WAKEUP
 status() { sh dumpsys activity service dev.arcdesk.app/.ArcDeskService | sed -E 's/^ +//' | sed -n '/^service=/,$p'; }
 field() { grep -oE "(^| )$1=[^ ]+" | head -1 | sed -E "s/^ ?$1=//"; }
 
-sh am start -n dev.arcdesk.app/.MainActivity --ez start true >/dev/null
+sh am start -n dev.arcdesk.app/.MainActivity --ez start true --es scene colour >/dev/null
 for _ in $(seq 1 20); do
   s=$(status)
   [ "$(field presentation <<<"$s")" = shown ] && [ "$(field frames <<<"$s")" -gt 0 ] 2>/dev/null && break
