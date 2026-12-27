@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">ArcDesk</string>
+    <string name="start_glasses">Start on the glasses</string>
+    <string name="stop_glasses">Stop</string>
+    <string name="channel_glasses">Glasses</string>
+    <string name="notification_drawing">Drawing on %1$s</string>
+    <string name="notification_waiting">Waiting for the glasses</string>
+</resources>

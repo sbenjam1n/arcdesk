@@ -1,5 +1,5 @@
-// The ArcDesk Android app (execution plan phase 5). For now a placeholder Activity that links the
-// core, so the build, lint and CI cover the Android side; AGP 9 compiles the Kotlin itself.
+// The ArcDesk Android app (execution plan phase 5): the foreground service that draws on the glasses
+// through a Presentation, and the phone-side Activity. AGP 9 compiles the Kotlin itself.
 plugins {
     id("com.android.application")
 }
@@ -28,6 +28,9 @@ android {
         // purpose (JUnit stays on 5 because Jazzer 0.30 is built for it).
         informational += "NewerVersionAvailable"
     }
+    testOptions {
+        unitTests.isIncludeAndroidResources = true     // Robolectric reads the manifest and resources
+    }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -37,4 +40,6 @@ android {
 dependencies {
     implementation(project(":core"))
     testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
+    testImplementation("androidx.test:core:1.7.0")
 }

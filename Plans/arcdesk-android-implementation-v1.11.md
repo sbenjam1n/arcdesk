@@ -1,9 +1,9 @@
 # ArcDesk for Android: Implementation Index
 
-Index Version: 1.10
+Index Version: 1.11
 Created: 2026-12-14
-Updated: 2026-12-15
-Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest.
+Updated: 2026-12-26
+Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done).
 Scope: an Android app that turns display glasses connected to a phone into a workspace of floating, head-anchored screens. Remote desktops over VNC are a first-class screen source.
 
 ---
@@ -123,6 +123,7 @@ The headline use is **phone + glasses as a thin client for any computer**. A VNC
   - Phones without video out cannot be supported.
 - **Network:** the single USB-C port is taken by the glasses, so remote sources use Wi-Fi.
 - **Power:** the phone powers the glasses. A pass-through charging adapter must also carry DisplayPort Alt Mode and the USB data the head tracking needs. [VERIFY with RayNeo glasses.]
+- **First phone [v1.11]:** a Sonim XP8 (XP8800, Verizon build, Android 10; Snapdragon 630 per Sonim, board platform `sdm660`). The user has used its video out with these glasses and with projectors. Its USB-C port links at 5 Gb/s (USB 3), despite the manual's USB 2.0, and its DisplayPort controller is enabled.
 - **Android version:** minimum SDK is open decision D2. The proposal is API 29 (Android 10), which covers app-owned virtual displays, HardwareBuffer and the Shizuku display path. [VERIFY Shizuku/scrcpy floor.]
 
 **Glasses**
@@ -247,7 +248,7 @@ Port these from `arcdesk/devices/rayneo.py` and `arcdesk/devices/xreal.py`:
 
 ### Output
 
-- Draw on the glasses' display with the `Presentation` API: `DisplayManager.getDisplays(DISPLAY_CATEGORY_PRESENTATION)`. It needs no special permission.
+- Draw on the glasses' display with the `Presentation` API: `DisplayManager.getDisplays(DISPLAY_CATEGORY_PRESENTATION)`. It needs no special permission. **[v1.11]** Confirmed from a foreground service too, not only from an activity (S10, emulator, Android 16).
 - The alternative is launching an activity on the external display with `ActivityOptions.setLaunchDisplayId`.
 
 ### Display mode
@@ -579,7 +580,7 @@ Idea: run `arcdesk host` on the computer. It reuses desktop ArcDesk's virtual-di
 
 ### Screen-off operation
 
-- Dim the phone UI or let the screen turn off while the glasses keep rendering, to save battery. [VERIFY that a Presentation keeps running with the phone screen off. Likely needs a foreground service.]
+- Dim the phone UI or let the screen turn off while the glasses keep rendering, to save battery. [VERIFY that a Presentation keeps running with the phone screen off. Likely needs a foreground service.] **[v1.11]** Emulator result (Android 16): with the phone screen off, the secondary display goes dark too, even with the foreground service running. The render thread keeps running. Still to check on the XP8. If it holds there, keep the display awake and dim or black out the phone UI instead.
 
 ### Status
 
@@ -664,7 +665,7 @@ All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
 - [ ] S7 Confirm licenses of chosen libraries (section 18 [VERIFY] items).
 - [ ] S8 Pass-through charging adapter: video + IMU + charging at once.
 - [ ] S9 Head tracking in the emulator: IMU replay driver plus a live `arcdesk imu-bridge` from desktop ArcDesk over `adb reverse` (section 24.2).
-- [ ] S10 Confirm a `Presentation` runs on an emulator secondary display, as a stand-in for the glasses (section 24.2).
+- [x] S10 Confirm a `Presentation` runs on an emulator secondary display, as a stand-in for the glasses (section 24.2). **[v1.11]** Done 2026-12-26 (execution plan 5.1): a `Presentation` shown from a foreground service draws with GLES 3 on the emulator's secondary display, with no overlay permission.
 - [ ] S11 Build the Glasses USB Probe tool before the phone arrives. It runs fallback levels L0–L2 automatically and exports a report (sections 25.5, 26.3).
 - [ ] S12 L5 prototype, phone-free: a XIAO nRF52840 Sense streams IMU data over Bluetooth into desktop ArcDesk (`--tracker ble:`).
 - [ ] S13 L6 prototype, phone-free: webcam head pose (MediaPipe) on the Mac feeds desktop ArcDesk as a yaw-correction source.
@@ -832,7 +833,7 @@ Verdict: not a development target. The options below cover the same needs.
 
 | Need | Tool |
 |---|---|
-| Daily UI, rendering, VNC and SSH work | **Android Studio emulator** (hardware-accelerated). Extended controls can add up to two secondary displays to a running device, standing in for the glasses, so `Presentation` code runs unchanged [VERIFY with spike S10]. The host computer is reachable at `10.0.2.2`, so the Docker VNC/SSH test servers (VNC-31) work directly. |
+| Daily UI, rendering, VNC and SSH work | **Android Studio emulator** (hardware-accelerated). Extended controls can add up to two secondary displays to a running device, standing in for the glasses, so `Presentation` code runs unchanged ~~[VERIFY with spike S10]~~. **[v1.11]** Verified (S10): `adb emu multidisplay add 1 1920 1080 240 0` adds a 1920×1080 display with `FLAG_PRESENTATION` to a running emulator, headless too, without Android Studio. The host computer is reachable at `10.0.2.2`, so the Docker VNC/SSH test servers (VNC-31) work directly. |
 | Head tracking in the emulator | **Replay:** a fake glasses driver plays recorded IMU frames (the `tests/test_core.py` fixtures plus longer recordings). **Live bridge:** desktop ArcDesk reads the real glasses and streams IMU samples to the app over `adb reverse tcp:7701`, through a new `arcdesk imu-bridge` command (spike S9). |
 | Real hardware | Phone + glasses, using **ADB over Wi-Fi** (Wireless debugging, Android 11+), because the glasses occupy the phone's only USB-C port. |
 | Many phone models | Remote real-device streaming from Android Studio, for compatibility checks without glasses. [VERIFY availability and limits.] |
@@ -937,6 +938,7 @@ Suggested order: M1 → M2 → M3, then M4 and M5, with M6 and M7 alongside. Get
 - Android 10 or later (D2); Android 13 or later preferred for current USB, foreground-service and MediaProjection behaviour.
 - A recent GPU, so 120 Hz rendering is realistic.
 - Optional: an unlockable bootloader, to test the root path (L2b).
+- **[v1.11]** The Sonim XP8 has DisplayPort Alt Mode and Android 10. It has neither Android 13 nor a recent GPU: the panel is 60 Hz, and whether the glasses get 120 Hz is a spike S2 question. Its bootloader is locked (Verizon build), so the root path L2b is out on this phone.
 
 ### 25.7 Emulator notes
 
@@ -1075,6 +1077,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-26 | 1.11 | S10 done: a `Presentation` from a foreground service draws on an emulator secondary display, no overlay permission (sections 6, 24.2). First phone recorded: Sonim XP8 with DisplayPort Alt Mode (sections 3, 25.6). Screen-off finding on the emulator (section 16). |
 | 2026-12-25 | 1.10 | VNC-31 done (x11vnc `-clip` and wayvnc on headless Sway added to the Docker matrix); VNC-01/02 checklist item done; R§9 x11vnc `-clip` and wayvnc multi-output verified. |
 | 2026-12-24 | 1.9 | VNC-30 done (Jazzer, 10⁷ inputs per target, one crash found and fixed); R12 notes. |
 | 2026-12-15 | 1.8 | SSH-03: text layout built (execution plan 4.7): texture at 1.5× 48 px/deg, 0.45° lines by default, box drawing as rectangles, shelf atlas. SSH-04: see-through, dark-grey and opaque themes. |

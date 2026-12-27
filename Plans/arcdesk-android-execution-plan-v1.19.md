@@ -1,9 +1,9 @@
 # ArcDesk for Android: Execution Plan
 
-Index Version: 1.18
+Index Version: 1.19
 Created: 2026-12-15
-Companion index: ~~`Plans/arcdesk-android-implementation-v1.4.md`~~ ~~**[v1.12]** `Plans/arcdesk-android-implementation-v1.5.md` (D4 decided)~~ ~~**[v1.13]** `Plans/arcdesk-android-implementation-v1.6.md` (SSH notes; post-quantum correction)~~ ~~**[v1.14]** `Plans/arcdesk-android-implementation-v1.7.md` (SSH-02 built)~~ ~~**[v1.15]** `Plans/arcdesk-android-implementation-v1.8.md` (SSH-03, SSH-04 layout and themes)~~ ~~**[v1.16]** `Plans/arcdesk-android-implementation-v1.9.md` (VNC-30 done)~~ **[v1.17]** `Plans/arcdesk-android-implementation-v1.10.md` (VNC-31 done) **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
-Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9). **[v1.9]** Every pseudo-encoding and input path in the plan is done and exercised against real servers (3.6, 3.8 done), including Unicode clipboard and keyboard scancodes. **[v1.10]** Phase 0 is done: the core builds for Android too, a placeholder app builds an APK, and CI runs the Android host tests (Robolectric) and lint. **[v1.11]** Adaptive quality works on a link shaped in Docker (3.10 done): lossless on an open link, JPEG within 2.3 s at 3 Mbit/s, lossless again when the link recovers. **[v1.12]** Phase 4 has started: D4 is decided (sshj with BouncyCastle) after a spike against an SSH test container that CI now runs. **[v1.13]** The SSH service is in the core (4.3, 4.4, 4.5, 4.8 done): one connection per host with reconnects, host-key checks, key generation and import, and VNC over SSH, tested in-process on the JVM and Android and against OpenSSH in CI. **[v1.14]** The terminal emulator is done (4.6): replayed recordings of bash, vim, htop, tmux and vttest match tmux cell by cell. **[v1.15]** Terminal text layout is done (4.7), which completes phase 4 (SSH and terminal core); the Keystore-backed key storage and the screens that use all this come with the app (phase 5). **[v1.16]** Decoder fuzzing is done (3.11): Jazzer ran 10⁷ inputs on every decoder and the message parser, and the one crash it found is fixed; MT-9 is met. **[v1.17]** The Docker server matrix is complete (3.1, 3.2): the client connects to and passes against Xvnc, x11vnc (whole screen and `-clip`), x0vncserver and wayvnc on headless Sway, so milestone M2 is reached. **[v1.18]** Replay rendering is deterministic and snapshot-tested (2.2); every phase 0–4 task that needs neither hardware nor an answer from the user is now done.
+Companion index: ~~`Plans/arcdesk-android-implementation-v1.4.md`~~ ~~**[v1.12]** `Plans/arcdesk-android-implementation-v1.5.md` (D4 decided)~~ ~~**[v1.13]** `Plans/arcdesk-android-implementation-v1.6.md` (SSH notes; post-quantum correction)~~ ~~**[v1.14]** `Plans/arcdesk-android-implementation-v1.7.md` (SSH-02 built)~~ ~~**[v1.15]** `Plans/arcdesk-android-implementation-v1.8.md` (SSH-03, SSH-04 layout and themes)~~ ~~**[v1.16]** `Plans/arcdesk-android-implementation-v1.9.md` (VNC-30 done)~~ ~~**[v1.17]** `Plans/arcdesk-android-implementation-v1.10.md` (VNC-31 done)~~ **[v1.19]** `Plans/arcdesk-android-implementation-v1.11.md` (S10 done, the first phone, screen-off finding) **[v1.2]** (was v1.3; v1.2 before that), cited as **R§n** (for example R§8.4 is section 8.4 of the index).
+Status: ~~Not started. No tasks done.~~ **[v1.2]** In progress: phase 0 groundwork, the shared Kotlin core (phase 1) and the desktop additions (phase 2) are mostly done; see the Status Snapshot. **[v1.3]** Phase 1 is complete except the real-recording golden tests (1.8, waiting on Q-2); CI is green. **[v1.4]** Phase 3 has started: the VNC client core decodes a real TigerVNC desktop pixel-exact and gets a three-monitor layout on request (rungs C-1 and C-2 met on the JVM). **[v1.5]** The client now passes the same integration tests against three servers (Xvnc, x11vnc, x0vncserver), including input observed inside the X server. **[v1.6]** Tight with JPEG, continuous updates and Fence work against them too (3.5 done). **[v1.7]** Recorded sessions replay in CI with no server (3.12 done), and a mutation fuzzer runs on every build (3.11 started). **[v1.8]** Encrypted connections work: VeNCrypt over TLS with certificate pinning, tested against all three servers (VeNCrypt half of 3.9). **[v1.9]** Every pseudo-encoding and input path in the plan is done and exercised against real servers (3.6, 3.8 done), including Unicode clipboard and keyboard scancodes. **[v1.10]** Phase 0 is done: the core builds for Android too, a placeholder app builds an APK, and CI runs the Android host tests (Robolectric) and lint. **[v1.11]** Adaptive quality works on a link shaped in Docker (3.10 done): lossless on an open link, JPEG within 2.3 s at 3 Mbit/s, lossless again when the link recovers. **[v1.12]** Phase 4 has started: D4 is decided (sshj with BouncyCastle) after a spike against an SSH test container that CI now runs. **[v1.13]** The SSH service is in the core (4.3, 4.4, 4.5, 4.8 done): one connection per host with reconnects, host-key checks, key generation and import, and VNC over SSH, tested in-process on the JVM and Android and against OpenSSH in CI. **[v1.14]** The terminal emulator is done (4.6): replayed recordings of bash, vim, htop, tmux and vttest match tmux cell by cell. **[v1.15]** Terminal text layout is done (4.7), which completes phase 4 (SSH and terminal core); the Keystore-backed key storage and the screens that use all this come with the app (phase 5). **[v1.16]** Decoder fuzzing is done (3.11): Jazzer ran 10⁷ inputs on every decoder and the message parser, and the one crash it found is fixed; MT-9 is met. **[v1.17]** The Docker server matrix is complete (3.1, 3.2): the client connects to and passes against Xvnc, x11vnc (whole screen and `-clip`), x0vncserver and wayvnc on headless Sway, so milestone M2 is reached. **[v1.18]** Replay rendering is deterministic and snapshot-tested (2.2); every phase 0–4 task that needs neither hardware nor an answer from the user is now done. **[v1.19]** The phone is here: a Sonim XP8 with working video out over USB-C (Q-1). The emulator runs (0.6), and the app's foreground service draws on its secondary display through a `Presentation` (5.1, spike S10), so phase 5 has started.
 
 ---
 
@@ -359,6 +359,37 @@ As of 2026-12-15:
     - The glasses: 2.5, 2.6 and with them 1.8's real recordings; phases 6 to 8.
     - Q-1, Q-2, Q-3 and Q-6 as listed in the queue.
 
+- **[v1.19]** As of 2026-12-26 (the user back, with answers):
+  - The queue moved:
+    - Q-1 done: the phone is a Sonim XP8. The user has used its video out with these glasses and with projectors. What adb shows:
+      - XP8800, Verizon build, Android 10 (API 29), security patch 2021-12-01; Snapdragon 630 per Sonim, board platform `sdm660`.
+      - Its USB-C port links at 5 Gb/s on the Mac, despite the manual's "USB 2.0", and its DisplayPort controller (`mdss_dp`) is bound.
+      - The panel runs at 60 Hz. The bootloader is locked.
+    - Q-2 and Q-5 approved. Q-8 approved and done.
+    - Q-3: board recommended (see the queue).
+    - Q-6: the user has a pass-through charging adapter; model and USB-data pass-through to confirm.
+  - Done: 0.6. The existing API 36 AVD boots headless in about 85 s. `adb emu multidisplay add` gives it a 1920×1080 presentation display.
+  - Done: 5.1, the app structure (spike S10):
+    - `ArcDeskService`:
+      - A foreground service of type `connectedDevice` (with `CHANGE_NETWORK_STATE`, the prerequisite Android 14 asks for).
+      - Finds the glasses' display, shows a `GlassesPresentation` on it, and follows displays being added and removed.
+      - Prints its status to `dumpsys`.
+    - `DisplayChooser`, plain Kotlin:
+      - Never the phone's own screen. Prefers the user's earlier choice, then known glasses names, then any presentation display.
+      - Mode: the fastest 16:9 mode for flat viewing, the side-by-side mode for stereo.
+    - `GlRenderThread`: its own EGL context and GLES 3, one frame per Choreographer callback. It records the frame rate and the longest frame gap for spike S2. For now it draws the solid test colour #2060C0.
+    - `MainActivity`: start and stop buttons, plus the service's status. It keeps clear of the system bars, which Android 15 and later draw under (edge to edge).
+    - S10's answer: a `Presentation` shown from a service needs no overlay permission. Robolectric tests and the emulator agree.
+    - `testinfra/device/check-presentation.sh`:
+      - Installs and starts the app, then checks the external display's centre pixel from a screenshot, and that frames keep coming.
+      - Runs on the emulator or a phone (`ANDROID_SERIAL`). Passes on the emulator: #2060C0 at about 21 fps, which is the emulator's software GL (SwiftShader) and not representative (R§25.7).
+    - Finding (R§16): with `--screen-off`, the emulator's secondary display goes dark (all black) together with the phone screen, while the render thread keeps running. To be checked on the XP8 before choosing how screen-off operation works.
+  - Tests: Android app 14 (13 new: 9 display-choice, 4 Robolectric service tests).
+  - Next:
+    - With the user: the glasses-on-phone USB check once the XP8 is on Wi-Fi (adb over Wi-Fi). That is a first look at 7.1 (F1) and at screen-off on real hardware.
+    - With the user: the 2.5 recording session.
+    - Alone: 5.2 (GLES 3 renderer), then the rest of phase 5. 2.4, 3.9 and 3.14 need Screen Sharing, and 2.4 moves windows, so they run when the user is told.
+
 ## Index Cross-Reference
 
 | Index phase (R§20) | Plan phases |
@@ -412,7 +443,7 @@ Exit: decisions recorded, project skeleton builds, shared test data in place, em
   - Move the captured RayNeo frames (IMU and INFO) from `tests/test_core.py` into `testdata/` files.
   - Both the Python and the Kotlin tests read the same files.
   - *Refs:* R§5. *Done when:* the desktop tests still pass (24) and a Kotlin test reads the same fixtures. `PF` · Agent
-- [ ] **0.6 Android Studio and emulator on the Mac.** **[v1.2]** Finding: the SDK, emulator 35.4.9 and an x86_64 API 36 AVD already exist (`~/Library/Android/sdk`, `~/.android/avd/Medium_Phone.avd`); only the Studio app is absent. A secondary display can probably be added to that AVD from the command line. Booting it is left for the user to OK, since Q-8 is still open.
+- [x] **0.6 Android Studio and emulator on the Mac.** **[v1.2]** Finding: the SDK, emulator 35.4.9 and an x86_64 API 36 AVD already exist (`~/Library/Android/sdk`, `~/.android/avd/Medium_Phone.avd`); only the Studio app is absent. A secondary display can probably be added to that AVD from the command line. Booting it is left for the user to OK, since Q-8 is still open. **[v1.19]** Done 2026-12-26 (Q-8 approved): the existing API 36 AVD boots headless (`-no-window -no-snapshot -gpu swiftshader_indirect`) in about 85 s on the Intel Mac with Hypervisor.Framework. `adb emu multidisplay add 1 1920 1080 240 0` adds a 1920×1080 at 60 Hz display that Android lists as a virtual display with `FLAG_PRESENTATION`. Neither Android Studio nor a new AVD was needed.
   - Install Android Studio and create an x86_64 AVD (API 34 or 35).
   - Add a secondary display (Extended controls → Displays).
   - Confirm Intel Mac host support (R§25.7).
@@ -598,7 +629,7 @@ Milestone M3. Exit: an interactive session works against Docker `sshd`; recorded
 
 Milestones M4 and M5. Exit: rungs C-3, C-4 and C-5 pass in the emulator.
 
-- [ ] **5.1 App structure and spike S10.**
+- [x] **5.1 App structure and spike S10.** **[v1.19]** Done 2026-12-26; see the v1.19 snapshot. Spike S10's answer: a `Presentation` shown from a foreground service (type `connectedDevice`) works with no overlay permission.
   - Activity, foreground service, and `Presentation` on the emulator's secondary display (display discovery and mode listing).
   - **[v1.10]** The `app` module exists (0.3): a placeholder Activity, no backups, minSdk 29. The Presentation, the foreground service and the display discovery still wait on an emulator (0.6, Q-8).
   - *Refs:* R§6, R§24.2, S10. *Depends:* 0.3, 0.6. *Done when:* a solid colour shows on the secondary display from a `Presentation`. `PF` · Agent
@@ -669,7 +700,7 @@ Milestones M6 and M7. Exit: the probe tool is ready; the L5 and L6 prototypes dr
 
 ## 7. Phase 7: First Hardware Session
 
-Needs the phone and the glasses (Q-1). Exit: rung C-6 passes; the ladder level is chosen; all findings are propagated across this plan and the index in one version bump.
+Needs the phone and the glasses (Q-1). **[v1.19]** Both are here: the Sonim XP8 (Android 10) drives the glasses over USB-C. Exit: rung C-6 passes; the ladder level is chosen; all findings are propagated across this plan and the index in one version bump.
 
 - [ ] **7.1 Spike S1: motion sensor on Android.**
   - Run the probe (6.1) with the glasses in DisplayPort Alt Mode.
@@ -852,7 +883,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 | R1 | Android can't read the glasses' IMU | 7.1 probe shows F1–F6 | 6.1, 7.1, 12.1–12.5 (ladder, R§26) | Agent | Open |
 | R2 | Frame pacing tied to the phone panel | MT-2 missed in 7.3 | 7.3, 8.2 | Agent | Open |
 | R3 | Battery and heat | MT-11 or MT-12 missed | 7.5, 7.6, 8.5 | Agent | Open |
-| R4 | Few phones with DisplayPort Alt Mode | phone choice (Q-1) | Q-1 criteria (R§25.6); compatibility list | User | Open |
+| R4 | Few phones with DisplayPort Alt Mode | phone choice (Q-1) | Q-1 criteria (R§25.6); compatibility list | User | ~~Open~~ **[v1.19]** Closed for the first hardware session: the Sonim XP8 has it |
 | R5 | Shizuku API drift | 10.3 matrix failures | 10.3 | Agent | Open |
 | R6 | GPL contamination | 0.2 finds a GPL dependency | 0.2, D7 | Agent | Mitigated by design |
 | R7 | VNC server diversity | 3.1 or 3.9 failures | 3.1, 3.9, 3.14 | Agent | Open |
@@ -864,7 +895,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 | R13 | Dongle signal integrity | 6.5 study verdict | 6.5, 12.4 | Agent + User | Open |
 | R14 | Add-on latency and alignment | MT-14 missed | 6.2, 6.3, 12.2 | Agent | Open |
 | R15 | Camera tracking quality with glasses on | MT-15 missed | 6.4, 12.3 | Agent | Open |
-| XR-1 | Phone acquisition delayed | Q-1 open after phases 0–6 | phase order puts all phone-free work first | User | Open |
+| XR-1 | Phone acquisition delayed | Q-1 open after phases 0–6 | phase order puts all phone-free work first | User | ~~Open~~ **[v1.19]** Closed 2026-12-26 |
 | XR-2 | The emulator hides real GPU or pacing problems | C-6/C-7 regressions vs emulator | P7: measure only on the real path (7.3) | Agent | Open |
 | XR-3 | Scope creep from phases 9–13 before C-8 | work started past phase 8 before C-8 passes | gate: C-8 before phases 9–13 except 9.2 and 9.3 in the emulator | Agent + User | Open |
 | XR-4 | Shared core drifts from desktop behaviour | MT-5 or MT-17 regressions | golden tests (1.8) in CI (0.4) | Agent | Open |
@@ -874,14 +905,14 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 
 | ID | Item | For | Blocks | Status |
 |---|---|---|---|---|
-| Q-1 | Get an Android phone with USB-C DisplayPort Alt Mode (criteria in R§25.6) | User | phase 7 onward | Open |
-| Q-2 | Wear the glasses for recording sessions (2.5), which also confirms desktop head-motion directions | User | 2.5, 2.6, 1.8 (real data) | Open |
-| Q-3 | Buy a Seeed XIAO nRF52840 Sense, a small LiPo battery and mounting material | User | 6.2 | Open |
+| Q-1 | Get an Android phone with USB-C DisplayPort Alt Mode (criteria in R§25.6) | User | phase 7 onward | ~~Open~~ **[v1.19]** Done 2026-12-26: Sonim XP8 (XP8800, Verizon build, Android 10). The user has used its video out with these glasses and with projectors (R§3, R§25.6) |
+| Q-2 | Wear the glasses for recording sessions (2.5), which also confirms desktop head-motion directions | User | 2.5, 2.6, 1.8 (real data) | ~~Open~~ **[v1.19]** Approved 2026-12-26; the session (about 25 minutes) is to be scheduled with the user |
+| Q-3 | Buy a Seeed XIAO nRF52840 Sense, a small LiPo battery and mounting material | User | 6.2 | Open. **[v1.19]** Recommended to the user 2026-12-26: the XIAO nRF52840 Sense (or the Sense Plus, same chip and sensor), a 3.7 V LiPo of 150–250 mAh soldered to its pads (or a USB-C power bank at first), foam tape or velcro; without soldering, the larger Adafruit Feather nRF52840 Sense (battery plug, plus a magnetometer) |
 | Q-4 | Accept or amend decisions D1–D13 (R§22) | User | 0.1, then most tasks | Done **[v1.1]** 2026-12-15 |
-| Q-5 | Allow turning on macOS Screen Sharing temporarily for tests (restored afterwards) | User | 2.4, 3.9, 3.14 | Open |
-| Q-6 | Get a pass-through charging adapter that supports DisplayPort Alt Mode and USB data | User | 7.6 | Open |
+| Q-5 | Allow turning on macOS Screen Sharing temporarily for tests (restored afterwards) | User | 2.4, 3.9, 3.14 | ~~Open~~ **[v1.19]** Approved 2026-12-26 |
+| Q-6 | Get a pass-through charging adapter that supports DisplayPort Alt Mode and USB data | User | 7.6 | Open. **[v1.19]** The user has a pass-through charging adapter (glasses plus USB-C power to the phone); its model, and whether it passes USB data, still to confirm |
 | Q-7 | Optional: find an XREAL owner to run `arcdesk probe` and `arcdesk calibrate` | community | XREAL verification | Open |
-| Q-8 | Allow installing Android Studio and the emulator on the Mac (large download) | User | 0.6, phase 5 | Open. **[v1.2]** The SDK, emulator and an API 36 AVD are already installed. What's still needed is the OK to boot the emulator; Studio itself is optional. |
+| Q-8 | Allow installing Android Studio and the emulator on the Mac (large download) | User | 0.6, phase 5 | Open. **[v1.2]** The SDK, emulator and an API 36 AVD are already installed. What's still needed is the OK to boot the emulator; Studio itself is optional. **[v1.19]** Done 2026-12-26: approved, and the emulator runs (0.6) |
 | Q-9 | Decide whether to commit and push the `Plans/` documents to the GitHub repo | User | sharing the plan | ~~Open~~ **[v1.2]** Done: pushed under the user's overnight instruction to push to the repo as needed |
 
 ---
@@ -890,6 +921,7 @@ Index risks keep their IDs (R§21); this register adds owners, triggers and the 
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-26 | 1.19 | The user answered the queue: Q-1 done (Sonim XP8, video out confirmed), Q-2 and Q-5 approved, Q-8 done; Q-3 board recommended; Q-6 adapter model to confirm. R4 and XR-1 closed. Done: 0.6 (headless emulator with a 1920×1080 presentation display) and 5.1 (foreground service, display choice, `Presentation`, GLES 3 render thread; S10 answered). Finding: on the emulator the secondary display goes dark with the phone screen (R§16). Companion index reference updated to v1.11. |
 | 2026-12-25 | 1.18 | Done: 2.2 (`arcdesk render-replay`: deterministic offscreen replay rendering; snapshot test of two runs, in CI under Xvfb and Mesa). The terminal fuzz target passed 10⁷ inputs. Everything left open needs hardware or an answer from the user. |
 | 2026-12-25 | 1.17 | Done: 3.1 (x11vnc `-clip` and wayvnc on headless Sway join the Docker matrix; CI runs five servers) and 3.2 (the client connects to every server); milestone M2 reached. Client: ExtendedDesktopSize status 4 (forwarded), from wayvnc. Companion index v1.10. |
 | 2026-12-24 | 1.16 | Done: 3.11 (Jazzer: 15 coverage-guided targets, 10⁷ inputs each on every decoder, the message parser and the handshake; MT-9 met). Finding fixed: an RFB 3.3 server choosing VeNCrypt crashed the client. Hardening: tab counts in the terminal. Lint: newer-version checks informational; sshd-core 2.21.0. Companion index v1.9. |
