@@ -26,7 +26,9 @@ import dev.arcdesk.app.gl.Hud
 import dev.arcdesk.app.gl.SolidColourDrawer
 import dev.arcdesk.app.gl.TestSceneDrawer
 import dev.arcdesk.app.gl.TestSource
-import dev.arcdesk.app.replay.ReplaySteering
+import dev.arcdesk.app.tracking.BridgeSteering
+import dev.arcdesk.app.tracking.ReplaySteering
+import dev.arcdesk.core.BridgeTracker
 import dev.arcdesk.core.Config
 import dev.arcdesk.core.ImuSample
 import dev.arcdesk.core.Quat
@@ -44,7 +46,9 @@ import java.io.PrintWriter
  * (default), `pieces`, `random` or `surface` (see [TestSource]) or `colour` (5.1's solid colour);
  * `still` = true to stop the pattern's marker at t = 0; `replay` = a recording in `files/` (ADIM) to
  * steer the view with instead of the glasses, played in real time, or held at step `replayStep`
- * (an int, 60 steps a second) with the marker at that moment (5.4); and `hud` to show the overlay without head tracking, e.g. `lost,following,calibrating=0.5,flash` (tests).
+ * (an int, 60 steps a second) with the marker at that moment (5.4); `bridge` = `host:port` of a
+ * desktop `arcdesk imu-bridge` to steer it live (`on` for 127.0.0.1:7701, through `adb reverse`;
+ * 5.5); and `hud` to show the overlay without head tracking, e.g. `lost,following,calibrating=0.5,flash` (tests).
  * Foreground service type `connectedDevice`: the glasses are a USB device, and the screens come
  * over the network. `adb shell dumpsys activity service dev.arcdesk.app/.ArcDeskService` prints
  * [statusText], which the emulator and phone checks read.
@@ -72,7 +76,7 @@ class ArcDeskService : Service() {
         const val TEST_COLOUR = 0xFF2060C0.toInt()
 
         /** Test extras the service takes (see the class comment); others are ignored. */
-        val TEST_EXTRAS = listOf("scene", "still", "hud", "replay", "replayStep")
+        val TEST_EXTRAS = listOf("scene", "still", "hud", "replay", "replayStep", "bridge")
 
         fun start(context: Context, extras: android.os.Bundle? = null) {
             val i = Intent(context, ArcDeskService::class.java)
@@ -109,6 +113,10 @@ class ArcDeskService : Service() {
     /** What steers the view when a recording does; for the status. */
     @Volatile private var steering: ReplaySteering? = null
     private var replayNote = ""
+    private var bridgeSpec = ""
+    /** Live steering from a desktop bridge, while the `bridge` extra names one. */
+    @Volatile private var bridge: BridgeSteering? = null
+    private var bridgeNote = ""
     private var config = Config()
     private var configNote = "defaults"
     private val started = SystemClock.elapsedRealtimeNanos()
@@ -146,13 +154,16 @@ class ArcDeskService : Service() {
         val newHud = intent?.getStringExtra("hud") ?: ""
         val newReplay = intent?.getStringExtra("replay") ?: ""
         val newReplayStep = intent?.getIntExtra("replayStep", -1) ?: -1
+        val newBridge = intent?.getStringExtra("bridge") ?: ""
         val oldConfig = config
         loadConfig()
+        val bridgeChanged = newBridge != bridgeSpec || (newBridge.isNotEmpty() && config != oldConfig)
         if (presentation != null && (newScene != scene || newStill != still || newHud != hudSpec || config != oldConfig ||
-                newReplay != replayName || newReplayStep != replayStep)
+                newReplay != replayName || newReplayStep != replayStep || bridgeChanged)
         ) {
             dismiss()
         }
+        if (bridgeChanged) startBridge(newBridge)
         scene = newScene
         still = newStill
         hudSpec = newHud
@@ -182,10 +193,15 @@ class ArcDeskService : Service() {
         "colour" -> SolidColourDrawer(TEST_COLOUR)
         else -> {
             val kind = TestSceneDrawer.parseKind(scene) ?: TestSource.PATTERN
-            val steer = replaySteering()
+            val live = bridge
+            val steer = if (live == null) replaySteering() else null
             steering = steer
             val elapsed = { (SystemClock.elapsedRealtimeNanos() - started) / 1e9 }
             when {
+                live != null -> TestSceneDrawer(
+                    config, kind, still, view = { live.view() }, clock = if (still) ({ 0.0 }) else elapsed,
+                    hud = { Hud(following = live.following, trackerLost = !live.tracker.connected) },
+                )
                 steer == null -> {
                     val hud = parseHud(hudSpec)
                     val clock: () -> Double = if (still) ({ 0.0 }) else elapsed
@@ -218,12 +234,30 @@ class ArcDeskService : Service() {
         }
     }
 
+    /** Connects to the bridge [spec] names (stopping any other); empty stops it. */
+    private fun startBridge(spec: String) {
+        bridge?.stop()
+        bridge = null
+        bridgeSpec = spec
+        bridgeNote = ""
+        if (spec.isEmpty()) return
+        try {
+            val (host, port) = BridgeTracker.parseAddress(spec)
+            bridge = BridgeSteering(host, port, config.poseSettings(), SystemClock::elapsedRealtimeNanos).also { it.start() }
+            bridgeNote = "$host:$port"
+        } catch (e: NumberFormatException) {
+            bridgeNote = "bad address ($spec)"
+        }
+    }
+
     private fun replaySteering(): ReplaySteering? =
         replaySamples?.let { ReplaySteering(it, { config.poseSettings() }, replayStep.takeIf { s -> s >= 0 }) }
 
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onDestroy() {
+        bridge?.stop()
+        bridge = null
         displays.unregisterDisplayListener(listener)
         dismiss()
         super.onDestroy()
@@ -298,6 +332,23 @@ class ArcDeskService : Service() {
             appendLine("presentation=shown display=${shown.id} requestedMode=${shownMode}")
             appendLine("scene=$scene still=$still hud=${hudSpec.ifEmpty { "-" }} screens=${config.screens.size} stereo=${config.stereo}")
             appendLine("config=$configNote")
+            if (bridgeSpec.isNotEmpty()) {
+                val b = bridge
+                if (b == null) {
+                    appendLine("bridge=$bridgeNote")
+                } else {
+                    val st = b.tracker.stats()
+                    val (yaw, pitch, roll) = b.current.yawPitchRoll()
+                    appendLine(
+                        "bridge=$bridgeNote connected=${b.tracker.connected} samples=${st.samples} connects=${st.connects}" +
+                            " rttP50Ms=${"%.2f".format(st.rttP50Ms)} rttP95Ms=${"%.2f".format(st.rttP95Ms)} rtts=${st.rttCount}" +
+                            " tDev=${"%.3f".format(b.currentDeviceSeconds)} yaw=${"%.3f".format(deg(yaw))}" +
+                            " pitch=${"%.3f".format(deg(pitch))} roll=${"%.3f".format(deg(roll))} following=${b.following}" +
+                            " q=${b.current.toList().joinToString(",") { "%.6f".format(it) }}" +
+                            (st.lastError?.let { " bridgeError=${it.replace(' ', '_')}" } ?: ""),
+                    )
+                }
+            }
             if (replayName.isNotEmpty()) {
                 val st = steering
                 if (st == null || replaySamples == null) {

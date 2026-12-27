@@ -1,9 +1,9 @@
 # ArcDesk for Android: Implementation Index
 
-Index Version: 1.14
+Index Version: 1.15
 Created: 2026-12-14
 Updated: 2026-12-27
-Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4).
+Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). The filter can take a slow steady turn for gyro bias (section 5).
 Scope: an Android app that turns display glasses connected to a phone into a workspace of floating, head-anchored screens. Remote desktops over VNC are a first-class screen source.
 
 ---
@@ -231,6 +231,7 @@ Port these from `arcdesk/devices/rayneo.py` and `arcdesk/devices/xreal.py`:
 ### Fusion and pose
 
 - Port the Mahony filter, gyro-bias learning at rest, prediction (`predict_ms`, default 16) and the jitter dead zone.
+- **[v1.15]** Finding, desktop and port alike: rest detection (gyro steady within 2°/s and under 4°/s, for 0.8 s) cannot tell a slow steady turn from bias. The first estimate is adopted whole, so tracking that starts mid-turn subtracts real rotation from then on: about 10% short on the simulator's sweep. Execution plan task 1.12 proposes bounding the first estimate, or taking it only during the startup "keep still" window.
 - Persist the learned bias per device in app storage, as `calibration.json` does on desktop.
 - Port the modes and recentering, and the axis calibration wizard (`imu_axes`).
 
@@ -1068,7 +1069,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 | Transport | Used by |
 |---|---|
 | File (`.adim`) | recordings, replay (`--tracker replay:<file>` on desktop, a replay tracker in the app) **[v1.14]** In the app: the `replay` start extra, a file in the app's `files/` |
-| TCP, port 7701 | `arcdesk imu-bridge` → emulator (via `adb reverse tcp:7701 tcp:7701`) or → phone over Wi-Fi |
+| TCP, port 7701 | `arcdesk imu-bridge` → emulator (via `adb reverse tcp:7701 tcp:7701`) or → phone over Wi-Fi **[v1.15]** The app's client is built (`BridgeTracker`, execution plan 5.5). In the emulator, connect to `10.0.2.2:7701`, the Mac's localhost: round trip 1 ms typical, 4 ms p95. `adb reverse` measured 44 ms typical, 54 ms p95. |
 | Bluetooth LE GATT notifications | L5 add-on, L4 dongle |
 | USB serial (CDC) | L4 dongle, phone-side option |
 
@@ -1092,6 +1093,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-27 | 1.15 | Section 27.4: bridge client built; use `10.0.2.2` in the emulator (`adb reverse` adds about 44 ms). Section 5: the filter can take a slow steady turn for gyro bias (execution plan 1.12). |
 | 2026-12-27 | 1.14 | Sections 24.2, 27.4, 20: replay steering built and matched against desktop `render-replay` (execution plan 5.4, rung C-3); S9's replay half done. Correction: the XP8 (Android 10) has no Wireless debugging, so adb over Wi-Fi uses `adb tcpip`. |
 | 2026-12-27 | 1.13 | Sections 4, 6, 8.6, 19: source framework built (execution plan 5.3): packed PBO-ring uploads, grid merging, per-frame upload budget, external textures; VNC backpressure note; first frame-rate measurement under upload load. |
 | 2026-12-26 | 1.12 | Section 6: renderer ported and checked frame for frame against the desktop (execution plan 5.2); desktop HUD vertex-count bug noted; display-resize behaviour of `Presentation` on the emulator. |

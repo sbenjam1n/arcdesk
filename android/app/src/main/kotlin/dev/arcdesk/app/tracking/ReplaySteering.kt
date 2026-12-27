@@ -1,4 +1,4 @@
-package dev.arcdesk.app.replay
+package dev.arcdesk.app.tracking
 
 import dev.arcdesk.core.ImuSample
 import dev.arcdesk.core.PoseSettings
