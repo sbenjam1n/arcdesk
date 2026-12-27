@@ -302,6 +302,7 @@ def main() -> int:
         # a rebuild of the glasses' picture: the same place
         cr.shell("input keyevent KEYCODE_DPAD_RIGHT")
         before = until("page 2", lambda p: p if p.get("page") == "2" else None)
+        shows0 = int(cr.status()["shows"])
         settle()
         a = shot()
         cr.shell(f"am start -n {PKG}/.MainActivity --ez start true --ez still true --es tab input")
@@ -309,9 +310,10 @@ def main() -> int:
         after = settle()
         b = shot()
         diff = float(np.abs(a - b).mean())
-        check("a rebuild keeps the place", after["page"] == before["page"] and after["scrollY"] == before["scrollY"]
+        shows1 = int(cr.status()["shows"])
+        check("a rebuild keeps the place", shows1 > shows0 and after["page"] == before["page"] and after["scrollY"] == before["scrollY"]
               and after["renders"] == before["renders"] and diff < 1.0,
-              f"page {before['page']} at {before['scrollY']}, then page {after['page']} at {after['scrollY']}; "
+              f"rebuilt: presentations {shows0} -> {shows1}; page {before['page']} at {before['scrollY']}, then page {after['page']} at {after['scrollY']}; "
               f"renders {before['renders']} then {after['renders']}; the picture differs by {diff:.3f}")
 
         if not args.no_picker:
@@ -351,10 +353,10 @@ def picker(out: Path, check) -> bool:
         cr.shell(f"am force-stop {ui_pkg}")
     cr.adb("push", str(out / "check.pdf"), f"/sdcard/Download/{name}")
     views = cp.ui(tab="panel")
-    if "screen.pdf" not in views:
-        check("the panel has a PDF button", False, "no screen.pdf view")
+    if "screen.file" not in views:
+        check("the panel has a File button", False, "no screen.file view")
         return False
-    cp.tap(views, "screen.pdf")
+    cp.tap(views, "screen.file")
     pos = None
     for attempt in range(20):
         time.sleep(1.0)

@@ -54,6 +54,8 @@ import dev.arcdesk.app.usb.AndroidUsbBus
 import dev.arcdesk.app.usb.ProbeRunner
 import dev.arcdesk.app.doc.PdfHub
 import dev.arcdesk.app.doc.PdfTarget
+import dev.arcdesk.app.media.VideoHub
+import dev.arcdesk.app.media.VideoTarget
 import dev.arcdesk.app.web.WebHub
 import dev.arcdesk.app.web.WebTarget
 import dev.arcdesk.app.web.WebViewInput
@@ -181,6 +183,8 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
     private val web by lazy { WebHub(this, main) }
     /** The config's `pdf:` screens (9.5); a document stays open across rebuilds, like a web page. */
     private val docs by lazy { PdfHub(this) }
+    /** The config's `video:` screens (9.3); a video plays on across rebuilds. */
+    private val videos by lazy { VideoHub(this) }
     private var sshTrust = emptySet<String>()
     /** Host keys seen but not trusted: "host:port type fingerprint". */
     private val sshAsked = java.util.concurrent.CopyOnWriteArraySet<String>()
@@ -249,6 +253,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         if (vnc == null || config != oldConfig || newSecrets) startVnc()
         web.sync(config)
         docs.sync(config)
+        videos.sync(config)
         // without the extra, the fingerprints passed before still hold
         val newTrust = intent?.getStringExtra("sshTrust")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: sshTrust
         if (term == null || config != oldConfig || newTrust != sshTrust || newSecrets) { startTerminals(newTrust); startInput() }
@@ -326,6 +331,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         }
         web.sync(new)
         docs.sync(new)
+        videos.sync(new)
         startInput()
         dismiss()
         update()
@@ -480,7 +486,8 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
             val terms = term
             val pages = web
             val pdfs = docs
-            val external = { i: Int -> hub?.sourceFor(i) ?: terms?.sourceFor(i) ?: pages.sourceFor(i) ?: pdfs.sourceFor(i) }
+            val clips = videos
+            val external = { i: Int -> hub?.sourceFor(i) ?: terms?.sourceFor(i) ?: pages.sourceFor(i) ?: pdfs.sourceFor(i) ?: clips.sourceFor(i) }
             val focus = { v: Quat -> input?.let { it.updateGaze(v); it.focused } ?: -1 }
             when {
                 live != null -> ScreensDrawer(
@@ -612,6 +619,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
             })
         }
         for (d in docs.all) targets[d.index] = PdfTarget(d.width, d.height, d, d.cursor)
+        for (v in videos.all) targets[v.index] = VideoTarget(v.width, v.height, v)
         input = InputRouter(config.screens, targets)
     }
 
@@ -685,6 +693,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         term = null
         web.close()
         docs.close()
+        videos.close()
         displays.unregisterDisplayListener(listener)
         dismiss()
         super.onDestroy()
@@ -766,6 +775,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         }
         web.all.forEach { appendLine(it.statusLine()) }      // web screens (9.2)
         docs.all.forEach { appendLine(it.statusLine()) }     // PDF screens (9.5)
+        videos.all.forEach { appendLine(it.statusLine()) }   // video screens (9.3)
         for (d in AndroidDisplays.all(displays)) {
             append("display ${d.id} \"${d.name}\"")
             if (d.presentation) append(" presentation")

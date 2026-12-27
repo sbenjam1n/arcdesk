@@ -35,8 +35,8 @@ import dev.arcdesk.core.fovFromDiagonal
 @SuppressLint("ViewConstructor")     // built in code only, never from a layout file
 class PanelView(
     context: Context,
-    /** Asks for a PDF on the phone and gives its source (`pdf:content://...`); null where there's no picker. */
-    private val pickPdf: (((String) -> Unit) -> Unit)? = null,
+    /** Asks for a file on the phone (a PDF or a video) and gives its source (`pdf:content://...`); null where there's no picker. */
+    private val pickFile: (((String) -> Unit) -> Unit)? = null,
     private val service: () -> ArcDeskService?,
 ) : ScrollView(context) {
     private var cfg: Config? = null
@@ -209,8 +209,8 @@ class PanelView(
         editor.addView(LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(source, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            pickPdf?.let { pick ->
-                addView(button(context.getString(R.string.pick_pdf), "screen.pdf") { pick { src -> editScreen(i) { it.copy(source = src) } } })
+            pickFile?.let { pick ->
+                addView(button(context.getString(R.string.pick_file), "screen.file") { pick { src -> editScreen(i) { it.copy(source = src) } } })
             }
             addView(res)
         })

@@ -63,17 +63,17 @@ class MainActivity : Activity() {
     private var tab = "panel"
     private var lastStatus = ""
     private var service: ArcDeskService? = null
-    /** Where a picked PDF goes (9.5): the panel's screen being edited. */
-    private var pdfPicked: ((String) -> Unit)? = null
-    /** The picked PDF's source, until the service is there to take it. */
-    private var pdfSource: String? = null
+    /** Where a picked file goes (9.5, 9.3): the panel's screen being edited. */
+    private var filePicked: ((String) -> Unit)? = null
+    /** The picked file's source, until the service is there to take it. */
+    private var fileSource: String? = null
     /** Holds focus when no field does, so no key is spent on leaving touch mode (see onCreate). */
     private lateinit var keySink: View
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             service = (binder as? ArcDeskService.LocalBinder)?.service
-            deliverPdf()
+            deliverFile()
         }
         override fun onServiceDisconnected(name: ComponentName?) {
             service = null
@@ -181,7 +181,7 @@ class MainActivity : Activity() {
                 addView(status)
             })
         }
-        panel = PanelView(this, ::pickPdf) { service }
+        panel = PanelView(this, ::pickFile) { service }
         hosts = HostsView(this) { service }
         tabs["panel"] = panel
         tabs["input"] = inputTab
@@ -240,21 +240,25 @@ class MainActivity : Activity() {
         handleExtras(intent)
     }
 
-    /** The system's document picker, for a PDF screen; the read grant is kept so the service opens it after restarts. */
-    private fun pickPdf(done: (String) -> Unit) {
-        pdfPicked = done
+    /**
+     * The system's document picker, for a PDF or video screen; the read grant is kept so the service
+     * opens it after restarts.
+     */
+    private fun pickFile(done: (String) -> Unit) {
+        filePicked = done
         val pick = Intent(Intent.ACTION_OPEN_DOCUMENT)
             .addCategory(Intent.CATEGORY_OPENABLE)
-            .setType("application/pdf")
-        startActivityForResult(pick, PICK_PDF)
+            .setType("*/*")
+            .putExtra(Intent.EXTRA_MIME_TYPES, arrayOf("application/pdf", "video/*"))
+        startActivityForResult(pick, PICK_FILE)
     }
 
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
-        if (requestCode != PICK_PDF) return
+        if (requestCode != PICK_FILE) return
         val uri = data?.data
         if (resultCode != RESULT_OK || uri == null) {
-            pdfPicked = null
+            filePicked = null
             return
         }
         try {
@@ -262,20 +266,21 @@ class MainActivity : Activity() {
         } catch (e: SecurityException) {
             // a provider without lasting grants: it opens until the phone restarts
         }
-        pdfSource = "pdf:$uri"
-        deliverPdf()
+        val kind = if (contentResolver.getType(uri)?.startsWith("video/") == true) "video" else "pdf"
+        fileSource = "$kind:$uri"
+        deliverFile()
     }
 
     /**
-     * Hands the picked PDF to the panel once the service is bound. A result comes back after onStart
+     * Hands the picked file to the panel once the service is bound. A result comes back after onStart
      * but before the binding (asynchronous) connects, and the panel's edits go through the service.
      */
-    private fun deliverPdf() {
-        val src = pdfSource ?: return
+    private fun deliverFile() {
+        val src = fileSource ?: return
         if (service == null) return
-        pdfSource = null
-        pdfPicked?.invoke(src)
-        pdfPicked = null
+        fileSource = null
+        filePicked?.invoke(src)
+        filePicked = null
     }
 
     override fun onStart() {
@@ -410,4 +415,4 @@ class MainActivity : Activity() {
     }
 }
 
-private const val PICK_PDF = 95
+private const val PICK_FILE = 95

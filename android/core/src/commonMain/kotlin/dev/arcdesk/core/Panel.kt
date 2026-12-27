@@ -144,7 +144,7 @@ enum class ConfigChange {
     LIVE,
     /** The set of screens or their pixels changed: the screens are rebuilt, connections kept. */
     SCREENS,
-    /** Hosts or the screens' sources changed: connections to VNC and SSH hosts, web pages and PDFs are remade too. */
+    /** Hosts or the screens' sources changed: connections to VNC and SSH hosts, web pages, PDFs and videos are remade too. */
     CONNECTIONS;
 
     companion object {
@@ -161,7 +161,7 @@ enum class ConfigChange {
          * their pixels: a VNC server is asked for its screens' sizes when the connection opens.
          */
         private fun remote(cfg: Config) = cfg.screens.mapIndexedNotNull { i, sc ->
-            sc.sourceSpec.takeIf { it is Source.Vnc || it is Source.Ssh || it is Source.Web || it is Source.Pdf }?.let { listOf(i, sc.source, sc.widthPx, sc.heightPx) }
+            sc.sourceSpec.takeIf { it is Source.Vnc || it is Source.Ssh || it is Source.Web || it is Source.Pdf || it is Source.Video }?.let { listOf(i, sc.source, sc.widthPx, sc.heightPx) }
         }
     }
 }

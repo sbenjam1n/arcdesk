@@ -37,8 +37,8 @@
     <string name="recenter_pitch">Recenter also levels pitch</string>
     <string name="screen_shown">Shown</string>
     <string name="screen_name">Name</string>
-    <string name="screen_source">Source: test, vnc:host#n, ssh:host, web:url, pdf:file</string>
-    <string name="pick_pdf">PDF…</string>
+    <string name="screen_source">Source: test, vnc:host#n, ssh:host, web:url, pdf:file, video:file</string>
+    <string name="pick_file">File…</string>
     <string name="remove">Remove</string>
     <string name="host_keys_to_trust">Host keys to trust</string>
     <string name="trust">Trust this key</string>

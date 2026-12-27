@@ -175,14 +175,16 @@ def main() -> int:
         check("Alt+Left goes back", True, w["url"])
         time.sleep(1.0)
         before = web()
+        shows0 = int(cr.status()["shows"])
 
-        # a rebuild of the glasses' picture: the page stays as it was
+        # a rebuild of the glasses' picture (a test extra that changes rebuilds it): the page stays as it was
         cr.shell(f"am start -n {PKG}/.MainActivity --ez start true --ez still true --es tab input")
-        until("the rebuilt picture", lambda: int(cr.status().get("frames", "0")) > 30, 20)
+        until("the rebuilt picture", lambda: (lambda s: int(s.get("shows", "0")) > shows0 and int(s.get("frames", "0")) > 30)(cr.status()), 20)
         time.sleep(1.5)
         after = web()
-        check("a rebuild keeps the page", after["loads"] == before["loads"] and after["url"] == before["url"] and int(after["frames"]) > 0,
-              f"loads {before['loads']} then {after['loads']}, {after['url']}")
+        shows1 = int(cr.status()["shows"])
+        check("a rebuild keeps the page", shows1 > shows0 and after["loads"] == before["loads"] and after["url"] == before["url"] and int(after["frames"]) > 0,
+              f"rebuilt: presentations {shows0} -> {shows1}; loads {before['loads']} then {after['loads']}, {after['url']}")
         shot = cr.screenshot(cr.status(), (1920, 1080))[:, :, :3].astype(int)
         cp.cv.write_png(args.out / "glasses-rebuilt.png", shot.astype(np.uint8))
         blue = np.abs(shot - [0x1d, 0x5f, 0x8a]).sum(axis=2) < 40
