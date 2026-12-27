@@ -28,6 +28,8 @@ class VncScreens(
     password: () -> String? = { null },
     /** Called before each attempt to connect (Wake-on-LAN, 5.11). */
     beforeConnect: () -> Unit = {},
+    /** How to reach the server, given its address and port; null for a plain socket (else an SSH tunnel, 4.8). */
+    transport: ((String, Int) -> dev.arcdesk.core.vnc.RfbTransport)? = null,
 ) : VncSession.Sink {
     class Monitor(val index: Int?, label: String) {
         val cursor = CursorOverlay()
@@ -39,7 +41,7 @@ class VncScreens(
     val monitors = monitors.map { (label, index) -> Monitor(index, label) }
     val session = VncSession(
         address, port, this, password = password, wantScreens = wantScreens,
-        connect = { h, p -> beforeConnect(); SocketTransport(h, p, connectTimeoutMs = 3000) },
+        connect = { h, p -> beforeConnect(); transport?.invoke(h, p) ?: SocketTransport(h, p, connectTimeoutMs = 3000) },
     )
     @Volatile var connected = false
         private set
@@ -124,9 +126,17 @@ class VncScreens(
  */
 /**
  * The config's VNC hosts; [password] gives a host's password by its id, when the server asks.
- * [beforeConnect] runs before each attempt to connect to a host.
+ * [beforeConnect] runs before each attempt to connect to a host. A host with `via_ssh` is reached
+ * through [viaSsh]: a tunnel over that SSH host's connection to the address and port as the SSH
+ * server sees them (4.8, index R§12), so a server listening only on its own 127.0.0.1 is reachable.
  */
-class VncHub(config: Config, password: (String) -> String? = { null }, beforeConnect: (dev.arcdesk.core.Host) -> Unit = {}) {
+class VncHub(
+    config: Config,
+    password: (String) -> String? = { null },
+    beforeConnect: (dev.arcdesk.core.Host) -> Unit = {},
+    viaSsh: (sshHostId: String, address: String, port: Int) -> dev.arcdesk.core.vnc.RfbTransport =
+        { id, _, _ -> throw java.io.IOException("no SSH connection to \"$id\"") },
+) {
     val hosts: List<VncScreens>
     /** Problems with the config's VNC screens, for the status. */
     val notes = mutableListOf<String>()
@@ -149,7 +159,9 @@ class VncHub(config: Config, password: (String) -> String? = { null }, beforeCon
                 val sc = indexed.firstOrNull { it.first == k }?.second ?: indexed.first().second
                 sc.widthPx to sc.heightPx
             }
-            VncScreens(id, host.address, host.effectivePort, screens.map { (i, s) -> config.screens[i].name to s.screen }, want, password = { password(id) }, beforeConnect = { beforeConnect(host) }).also { v ->
+            val tunnel = host.viaSsh.takeIf { it.isNotEmpty() }?.let { ssh -> { h: String, p: Int -> viaSsh(ssh, h, p) } }
+            VncScreens(id, host.address, host.effectivePort, screens.map { (i, s) -> config.screens[i].name to s.screen }, want,
+                password = { password(id) }, beforeConnect = { beforeConnect(host) }, transport = tunnel).also { v ->
                 screens.forEachIndexed { k, (i, _) -> byScreen[i] = v.monitors[k].source }
             }
         }

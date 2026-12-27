@@ -43,7 +43,9 @@ import dev.arcdesk.core.ConfigChange
 import dev.arcdesk.core.Panel
 import dev.arcdesk.core.Host
 import dev.arcdesk.core.deg
+import dev.arcdesk.core.withHostLayout
 import dev.arcdesk.core.ssh.HostKeyPrompt
+import dev.arcdesk.core.ssh.HostApi
 import dev.arcdesk.core.ssh.SshAuth
 import dev.arcdesk.core.ssh.SshHost
 import dev.arcdesk.core.ssh.SshKeyInfo
@@ -80,6 +82,7 @@ import dev.arcdesk.core.deg
 import java.io.File
 import java.io.FileDescriptor
 import java.io.PrintWriter
+import kotlin.concurrent.thread
 
 /**
  * Keeps the glasses drawing while the phone UI is closed (execution plan 5.1, R§16). It finds the
@@ -295,14 +298,17 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         if (bridgeChanged) startBridge(newBridge)
         startUsb()
         val newSecrets = importSecrets() > 0
+        // without the extra, the fingerprints passed before still hold
+        val newTrust = intent?.getStringExtra("sshTrust")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: sshTrust
+        val newTerm = term == null || config != oldConfig || newTrust != sshTrust || newSecrets
+        // SSH first: VNC hosts with via_ssh tunnel through its connections. New secrets log in again.
+        if (newTerm) startTerminals(newTrust, reuse = !newSecrets)
         if (vnc == null || config != oldConfig || newSecrets) startVnc()
         web.sync(config)
         docs.sync(config)
         videos.sync(config)
         mirrors.sync(config)
-        // without the extra, the fingerprints passed before still hold
-        val newTrust = intent?.getStringExtra("sshTrust")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: sshTrust
-        if (term == null || config != oldConfig || newTrust != sshTrust || newSecrets) { startTerminals(newTrust); startInput() }
+        if (newTerm) startInput()
         intent?.getStringExtra("vncPointer")?.split(',')?.mapNotNull { it.trim().toIntOrNull() }?.takeIf { it.size == 2 }?.let { (x, y) ->
             vnc?.hosts?.forEach { it.placePointer(x, y) }
         }
@@ -372,8 +378,8 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
             return
         }
         if (change == ConfigChange.CONNECTIONS) {
+            startTerminals(sshTrust)        // first: VNC may tunnel through its connections
             startVnc()
-            startTerminals(sshTrust)
         }
         web.sync(new)
         docs.sync(new)
@@ -414,10 +420,18 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
             "vnc" -> vnc?.hosts?.firstOrNull { it.hostId == h.id }?.let { v ->
                 if (v.connected) "connected" else v.session.stats().lastError?.let { "not connected: $it" } ?: "connecting"
             } ?: "not used"
-            "ssh" -> term?.hosts?.get(h.id)?.state?.let { stateName(it) } ?: "not used"
+            "ssh" -> (term?.hosts?.get(h.id)?.state?.let { stateName(it) } ?: "not used") + modeDState(h.id)
             else -> "unknown kind"
         }
         HostState(h, st, has(SecretStore.password(h.kind, h.id)))
+    }
+
+    /** How the last "Its screens" (Mode D) on SSH host [id] went, for its line on the Hosts tab. */
+    private fun modeDState(id: String): String = if (modeDHost != id) "" else when (modeD) {
+        "fetching" -> "; its screens: asking the computer"
+        "applied" -> "; its screens: $modeDScreens placed" + (modeDNote?.let { " ($it)" } ?: "")
+        "failed" -> "; its screens: ${modeDNote ?: "failed"}"
+        else -> ""
     }
 
     private fun stateName(s: SshHost.State): String = when (s) {
@@ -451,8 +465,8 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         } catch (e: Exception) {
             secretsNote = "$name: ${e.javaClass.simpleName}"
         }
+        startTerminals(sshTrust, reuse = false)     // log in again with the new password
         startVnc()
-        startTerminals(sshTrust)
         reconnected()
     }
 
@@ -654,8 +668,11 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
     /** Connects to the VNC hosts the config's screens show (closing the previous ones). */
     private fun startVnc() {
         vnc?.close()
-        vnc = VncHub(config, { id -> secret(SecretStore.password("vnc", id))?.let { String(it).also { _ -> it.fill('\u0000') } } }, ::wake)
-            .also { it.start() }
+        vnc = VncHub(
+            config, { id -> secret(SecretStore.password("vnc", id))?.let { String(it).also { _ -> it.fill('\u0000') } } }, ::wake,
+            // looked up at each attempt: the terminals' hub, which holds the SSH hosts, may be newer
+            viaSsh = { id, address, port -> sshHost(id).connection().tunnel(port, address) },
+        ).also { it.start() }
     }
 
     /** Routes input to the VNC monitors and terminals the config's screens show. */
@@ -673,22 +690,76 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         input = InputRouter(config.screens, targets)
     }
 
+    /** The connection to the SSH host [id], kept by the terminals' hub (for VNC tunnels and Mode D). */
+    private fun sshHost(id: String): SshHost =
+        term?.hosts?.get(id) ?: throw java.io.IOException(term?.notes?.firstOrNull { id in it } ?: "no SSH connection to \"$id\"")
+
+    /** SSH hosts wanted with no terminal: those the screens' VNC hosts tunnel through, and Mode D's. */
+    private fun tunnelHosts(): Set<String> {
+        val used = config.screens.mapNotNull { (Source.parse(it.source) as? Source.Vnc)?.hostId }.toSet()
+        return config.hosts.filter { it.kind == "vnc" && it.id in used && it.viaSsh.isNotEmpty() }.map { it.viaSsh }.toSet() +
+            listOfNotNull(modeDHost)
+    }
+
+    // Mode D (11.5): the screens of `arcdesk host` on the computer behind an SSH host
+    @Volatile private var modeDHost: String? = null
+    @Volatile private var modeD = "-"
+    @Volatile private var modeDNote: String? = null
+    @Volatile private var modeDScreens = 0
+
+    /**
+     * Mode D (11.5): reads `arcdesk host`'s layout through the SSH host [sshHostId] and makes its
+     * screens: one per served display, where the computer puts it, shown over VNC through the same
+     * SSH connection. Runs in the background; the status says how it went.
+     */
+    fun screensFromHost(sshHostId: String) {
+        modeDHost = sshHostId
+        modeD = "fetching"
+        modeDNote = null
+        // no connection to it yet, or one that failed for good (a refused login): connect again, as
+        // trusting a host key or saving a password does
+        val h = term?.hosts?.get(sshHostId)
+        if (h == null || h.state is SshHost.State.Failed) startTerminals(sshTrust)
+        thread(isDaemon = true, name = "arcdesk-host-$sshHostId") {
+            try {
+                val layout = HostApi.layout(sshHost(sshHostId).connection(30_000))
+                main.post {
+                    try {
+                        val (cfg, unserved) = config.withHostLayout(sshHostId, layout)
+                        applyConfig(cfg)
+                        modeDScreens = cfg.screens.size
+                        modeD = "applied"
+                        modeDNote = unserved.takeIf { it.isNotEmpty() }?.let { "not served: ${it.joinToString(",")}" }
+                    } catch (e: IllegalArgumentException) {
+                        modeD = "failed"
+                        modeDNote = e.message
+                    }
+                }
+            } catch (e: Exception) {
+                modeD = "failed"
+                modeDNote = "${e.javaClass.simpleName}: ${e.message}"
+            }
+        }
+    }
+
     /** Opens a terminal for each of the config's `ssh:<host>` screens (closing the previous ones). */
-    private fun startTerminals(trust: Set<String>) {
-        term?.close()
+    private fun startTerminals(trust: Set<String>, reuse: Boolean = true) {
+        val old = term
         sshTrust = trust
         sshAsked.clear()
         val prompt = HostKeyPrompt { host, port, key, _ ->
             (key.fingerprint in trust).also { if (!it) sshAsked += "$host:$port ${key.type} ${key.fingerprint}" }
         }
-        val wanted = config.screens.any { Source.parse(it.source) is Source.Ssh }
+        val also = tunnelHosts()
+        val wanted = config.screens.any { Source.parse(it.source) is Source.Ssh } || also.isNotEmpty()
         val key = if (wanted) appKey() else null
         val auth = { h: Host ->
             val pw = SecretStore.password("ssh", h.id)
             if (has(pw)) SshAuth.Password(h.user) { secret(pw) ?: CharArray(0) }
             else key?.let { k -> sshKeys.auth(h.user, k.id) { secret(SecretStore.passphrase(k.id)) } }
         }
-        term = TermHub(config, auth, knownHosts, prompt, ::wake).also { it.start() }
+        term = TermHub(config, auth, knownHosts, prompt, ::wake, also, previous = old.takeIf { reuse }).also { it.start() }
+        old?.close()
     }
 
     /** Takes in an import file's secrets, if there is one (see [secrets]). */
@@ -900,6 +971,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
                 sshKey?.let { appendLine("sshKeyType=${it.type} sshKey=${it.publicKey.split(' ').getOrElse(1) { "-" }} sshKeyFingerprint=${it.fingerprint}") }
                 sshAsked.forEach { appendLine("sshAsk=${it.replace(' ', ',')}") }
                 for ((id, h) in hub.hosts) appendLine("sshHost=$id state=${h.state.javaClass.simpleName}")
+                modeDHost?.let { appendLine("modeD=$modeD modeDHost=$it modeDScreens=$modeDScreens" + (modeDNote?.let { n -> " modeDNote=${n.replace(' ', '_')}" } ?: "")) }
                 for ((i, t) in hub.sessions) {
                     val src = t.source
                     val g = src.grid

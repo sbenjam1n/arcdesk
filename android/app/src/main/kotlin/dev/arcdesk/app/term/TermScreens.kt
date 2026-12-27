@@ -269,8 +269,18 @@ class TermHub(
     prompt: HostKeyPrompt,
     /** Called before each attempt to connect to a host (Wake-on-LAN, 5.11). It must not throw. */
     beforeConnect: (dev.arcdesk.core.Host) -> Unit = {},
+    /** More SSH hosts to connect to with no terminal: VNC tunnels (4.8) and `arcdesk host`'s layout (11.5). */
+    alsoHosts: Collection<String> = emptyList(),
+    /**
+     * The hub this one replaces: its connections to hosts whose settings are unchanged are taken over
+     * rather than made again (a login costs seconds), unless they have failed for good. The caller
+     * closes [previous] afterwards, which leaves the taken connections alone.
+     */
+    previous: TermHub? = null,
 ) {
     val hosts = LinkedHashMap<String, SshHost>()
+    /** Each host's settings, to know whether a later hub may take its connection over. */
+    private val specs = HashMap<String, dev.arcdesk.core.Host>()
     val sessions = mutableListOf<Pair<Int, TermSession>>()
     /** Problems with the config's terminal screens, for the status. */
     val notes = mutableListOf<String>()
@@ -284,15 +294,33 @@ class TermHub(
             if (h == null || h.kind != "ssh") { notes += "ssh:${src.hostId}: no such SSH host in the config"; return@forEachIndexed }
             val a = auth(h)
             if (a == null) { notes += "ssh:${h.id}: no key or password for ${h.user.ifEmpty { "(no user)" }}"; return@forEachIndexed }
-            val host = hosts.getOrPut(h.id) {
-                SshHost(h.id, { beforeConnect(h); SshConnection(h.address, h.effectivePort, a, knownHosts, prompt) })
-            }
+            val host = hosts.getOrPut(h.id) { previous?.handOver(h) ?: SshHost(h.id, { beforeConnect(h); SshConnection(h.address, h.effectivePort, a, knownHosts, prompt) }) }
+            specs[h.id] = h
             val n = (counts[h.id] ?: 0) + 1
             counts[h.id] = n
             val source = TermSource(sc.name, gridFor(sc))
             byScreen[i] = source
             sessions += i to TermSession(host, source, h.command.replace("{n}", n.toString()))
         }
+        for (id in alsoHosts) {
+            if (id in hosts) continue
+            val h = config.host(id)
+            if (h == null || h.kind != "ssh") { notes += "via_ssh $id: no such SSH host in the config"; continue }
+            val a = auth(h)
+            if (a == null) { notes += "ssh:${h.id}: no key or password for ${h.user.ifEmpty { "(no user)" }}"; continue }
+            hosts[id] = previous?.handOver(h) ?: SshHost(h.id, { beforeConnect(h); SshConnection(h.address, h.effectivePort, a, knownHosts, prompt) })
+            specs[id] = h
+        }
+    }
+
+    /** Gives up the connection to [h] to a newer hub, if its settings are the same and it hasn't failed for good. */
+    private fun handOver(h: dev.arcdesk.core.Host): SshHost? {
+        if (specs[h.id] != h) return null
+        val x = hosts[h.id] ?: return null
+        if (x.state is SshHost.State.Failed || x.state is SshHost.State.Closed) return null
+        hosts.remove(h.id)
+        specs.remove(h.id)
+        return x
     }
 
     fun sourceFor(index: Int): ScreenSource? = byScreen[index]

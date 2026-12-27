@@ -22,7 +22,10 @@ def available() -> bool:
 
 
 def port_free(port: int) -> bool:
+    """Nothing listens on the port. Connections a stopped server left in TIME_WAIT (the phone was
+    connected a moment ago) don't count: x11vnc binds with SO_REUSEADDR, and so does this test."""
     with socket.socket() as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind(("127.0.0.1", port))
             return True

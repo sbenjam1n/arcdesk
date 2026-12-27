@@ -76,3 +76,23 @@ def test_a_busy_api_port_changes_nothing():
     finally:
         busy.close()
     assert d.made is None and d.closed == 0
+
+
+def test_a_port_a_client_was_just_using_is_free_again():
+    """Hosting again right after the phone was connected: the old server's side of the connection
+    waits in TIME_WAIT, which x11vnc's own bind (SO_REUSEADDR) doesn't mind."""
+    import socket
+    from arcdesk.serve_x11 import port_free
+    srv = socket.socket()
+    srv.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+    srv.bind(("127.0.0.1", 0))
+    srv.listen()
+    port = srv.getsockname()[1]
+    assert not port_free(port)                       # listening: taken
+    cli = socket.create_connection(("127.0.0.1", port))
+    conn, _ = srv.accept()
+    conn.close()                                     # the server closes first: TIME_WAIT on its port
+    srv.close()
+    cli.recv(1)
+    cli.close()
+    assert port_free(port)

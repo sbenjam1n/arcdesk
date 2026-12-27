@@ -68,7 +68,7 @@ class HostsView(context: Context, private val service: () -> ArcDeskService?) : 
         }
         for (h in hosts) states[h.host.id]?.let { tv ->
             tv.text = h.state
-            tv.setTextColor(if (h.state == "connected") Colours.OK else Colours.DIM)
+            tv.setTextColor(if (h.state.startsWith("connected")) Colours.OK else Colours.DIM)
         }
     }
 
@@ -92,7 +92,7 @@ class HostsView(context: Context, private val service: () -> ArcDeskService?) : 
             val host = h.host
             val where = "${host.kind}  ${if (host.user.isNotEmpty()) host.user + "@" else ""}${host.address}:${host.effectivePort}"
             root.addView(text("${host.id}   $where", Colours.TEXT))
-            states[host.id] = text(h.state, Colours.DIM).also { root.addView(it) }
+            states[host.id] = text(h.state, Colours.DIM).apply { tag = "host.${host.id}.state" }.also { root.addView(it) }
             val pw = EditText(context).apply {
                 tag = "host.${host.id}.password"
                 hint = context.getString(if (h.hasPassword) R.string.password_stored else R.string.password)
@@ -116,6 +116,8 @@ class HostsView(context: Context, private val service: () -> ArcDeskService?) : 
             val actions = mutableListOf<View>()
             if (h.hasPassword) actions += button(R.string.forget_password, "host.${host.id}.forget") { s.setPassword(host, null); refresh() }
             if (host.wolMac.isNotBlank()) actions += button(R.string.wake, "host.${host.id}.wake") { s.wakeNow(host) }
+            // Mode D (11.5): the screens `arcdesk host` is making on that computer, where it puts them
+            if (host.kind == "ssh") actions += button(R.string.screens_from_host, "host.${host.id}.layout") { s.screensFromHost(host.id) }
             actions += button(R.string.edit, "host.${host.id}.edit") { editing = host.id; refresh() }
             actions += button(R.string.remove, "host.${host.id}.remove") {
                 s.applyConfig(s.currentConfig.copy(hosts = s.currentConfig.hosts.filter { it.id != host.id }))

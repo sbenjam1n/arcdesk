@@ -1,0 +1,8 @@
+# keys only: the check puts the app's public key in authorized_keys
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PubkeyAuthentication yes
+PermitRootLogin no
+# the phone's tunnels to the layout API and the VNC servers; nothing else
+AllowTcpForwarding local
+X11Forwarding no

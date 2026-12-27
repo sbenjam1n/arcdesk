@@ -33,6 +33,7 @@
     <string name="stereo_off">Stereo: off</string>
     <string name="layouts">Layouts:</string>
     <string name="workspaces">Workspaces:</string>
+    <string name="screens_from_host">Its screens</string>
     <string name="workspaces_none">none saved yet</string>
     <string name="workspace_name">Workspace name</string>
     <string name="workspace_save">Save</string>
