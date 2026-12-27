@@ -1,9 +1,9 @@
 # ArcDesk for Android: Implementation Index
 
-Index Version: 1.13
+Index Version: 1.14
 Created: 2026-12-14
 Updated: 2026-12-27
-Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6).
+Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4).
 Scope: an Android app that turns display glasses connected to a phone into a workspace of floating, head-anchored screens. Remote desktops over VNC are a first-class screen source.
 
 ---
@@ -679,7 +679,7 @@ All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
 - [ ] S6 Battery and thermal baseline with the glasses attached.
 - [ ] S7 Confirm licenses of chosen libraries (section 18 [VERIFY] items).
 - [ ] S8 Pass-through charging adapter: video + IMU + charging at once.
-- [ ] S9 Head tracking in the emulator: IMU replay driver plus a live `arcdesk imu-bridge` from desktop ArcDesk over `adb reverse` (section 24.2).
+- [ ] S9 Head tracking in the emulator: IMU replay driver plus a live `arcdesk imu-bridge` from desktop ArcDesk over `adb reverse` (section 24.2). **[v1.14]** The replay half is done (execution plan 5.4); the live bridge is 5.5.
 - [x] S10 Confirm a `Presentation` runs on an emulator secondary display, as a stand-in for the glasses (section 24.2). **[v1.11]** Done 2026-12-26 (execution plan 5.1): a `Presentation` shown from a foreground service draws with GLES 3 on the emulator's secondary display, with no overlay permission.
 - [ ] S11 Build the Glasses USB Probe tool before the phone arrives. It runs fallback levels L0–L2 automatically and exports a report (sections 25.5, 26.3).
 - [ ] S12 L5 prototype, phone-free: a XIAO nRF52840 Sense streams IMU data over Bluetooth into desktop ArcDesk (`--tracker ble:`).
@@ -849,8 +849,8 @@ Verdict: not a development target. The options below cover the same needs.
 | Need | Tool |
 |---|---|
 | Daily UI, rendering, VNC and SSH work | **Android Studio emulator** (hardware-accelerated). Extended controls can add up to two secondary displays to a running device, standing in for the glasses, so `Presentation` code runs unchanged ~~[VERIFY with spike S10]~~. **[v1.11]** Verified (S10): `adb emu multidisplay add 1 1920 1080 240 0` adds a 1920×1080 display with `FLAG_PRESENTATION` to a running emulator, headless too, without Android Studio. The host computer is reachable at `10.0.2.2`, so the Docker VNC/SSH test servers (VNC-31) work directly. |
-| Head tracking in the emulator | **Replay:** a fake glasses driver plays recorded IMU frames (the `tests/test_core.py` fixtures plus longer recordings). **Live bridge:** desktop ArcDesk reads the real glasses and streams IMU samples to the app over `adb reverse tcp:7701`, through a new `arcdesk imu-bridge` command (spike S9). |
-| Real hardware | Phone + glasses, using **ADB over Wi-Fi** (Wireless debugging, Android 11+), because the glasses occupy the phone's only USB-C port. |
+| Head tracking in the emulator | **Replay:** a fake glasses driver plays recorded IMU frames (the `tests/test_core.py` fixtures plus longer recordings). **Live bridge:** desktop ArcDesk reads the real glasses and streams IMU samples to the app over `adb reverse tcp:7701`, through a new `arcdesk imu-bridge` command (spike S9). **[v1.14]** Replay is built (execution plan 5.4). The core's `ReplayDriver` plays a recording through the filter and pose controller on its own clock, as desktop `render-replay` does. The app takes it in real time, looping, or held at one step. Held, its frames match the desktop's within 2 levels, with identical head orientation (`check-replay.py`, rung C-3). |
+| Real hardware | Phone + glasses, using **ADB over Wi-Fi** (Wireless debugging, Android 11+), because the glasses occupy the phone's only USB-C port. **[v1.14]** The first phone (Sonim XP8) runs Android 10, which has no Wireless debugging. Use `adb tcpip 5555` while it is on USB, then `adb connect <phone IP>:5555`. That lasts until the phone restarts. A hub that passes USB data alongside the glasses would allow adb over USB instead (Q-6). |
 | Many phone models | Remote real-device streaming from Android Studio, for compatibility checks without glasses. [VERIFY availability and limits.] |
 | Fast logic tests | JVM unit tests for the shared core (section 24.3). |
 
@@ -1067,7 +1067,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Transport | Used by |
 |---|---|
-| File (`.adim`) | recordings, replay (`--tracker replay:<file>` on desktop, a replay tracker in the app) |
+| File (`.adim`) | recordings, replay (`--tracker replay:<file>` on desktop, a replay tracker in the app) **[v1.14]** In the app: the `replay` start extra, a file in the app's `files/` |
 | TCP, port 7701 | `arcdesk imu-bridge` → emulator (via `adb reverse tcp:7701 tcp:7701`) or → phone over Wi-Fi |
 | Bluetooth LE GATT notifications | L5 add-on, L4 dongle |
 | USB serial (CDC) | L4 dongle, phone-side option |
@@ -1092,6 +1092,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-27 | 1.14 | Sections 24.2, 27.4, 20: replay steering built and matched against desktop `render-replay` (execution plan 5.4, rung C-3); S9's replay half done. Correction: the XP8 (Android 10) has no Wireless debugging, so adb over Wi-Fi uses `adb tcpip`. |
 | 2026-12-27 | 1.13 | Sections 4, 6, 8.6, 19: source framework built (execution plan 5.3): packed PBO-ring uploads, grid merging, per-frame upload budget, external textures; VNC backpressure note; first frame-rate measurement under upload load. |
 | 2026-12-26 | 1.12 | Section 6: renderer ported and checked frame for frame against the desktop (execution plan 5.2); desktop HUD vertex-count bug noted; display-resize behaviour of `Presentation` on the emulator. |
 | 2026-12-26 | 1.11 | S10 done: a `Presentation` from a foreground service draws on an emulator secondary display, no overlay permission (sections 6, 24.2). First phone recorded: Sonim XP8 with DisplayPort Alt Mode (sections 3, 25.6). Screen-off finding on the emulator (section 16). |

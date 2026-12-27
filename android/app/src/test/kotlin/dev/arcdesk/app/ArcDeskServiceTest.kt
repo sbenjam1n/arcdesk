@@ -52,6 +52,23 @@ class ArcDeskServiceTest {
         assertNotNull(shadowOf(service).lastForegroundNotification)
     }
 
+    @Test fun aRecordingInFilesIsReadAndAMissingOneIsReported() {
+        addGlasses()
+        val rec = java.io.File(context.filesDir, "rec.adim")
+        rec.writeBytes(
+            dev.arcdesk.core.Adim.header() + (1..300).map {
+                dev.arcdesk.core.Adim.imuFrame(it * 2_000_000L, dev.arcdesk.core.Vec3.ZERO, dev.arcdesk.core.Vec3(0.0, 9.8, 0.0))
+            }.reduce { a, b -> a + b },
+        )
+        fun start(name: String) = android.content.Intent(context, ArcDeskService::class.java)
+            .putExtra("replay", name).putExtra("replayStep", 30)
+        val ok = Robolectric.buildService(ArcDeskService::class.java, start("rec.adim")).create().startCommand(0, 1).get()
+        assertTrue(ok.statusText(), "replay=rec.adim" in ok.statusText())
+        ok.onStartCommand(start("missing.adim"), 0, 2)
+        assertTrue(ok.statusText(), "replay=unreadable (" in ok.statusText())
+        assertNotNull(shownPresentation())                 // drawing goes on, unsteered
+    }
+
     @Test fun waitsWhenThereIsNoExternalDisplay() {
         val service = Robolectric.buildService(ArcDeskService::class.java).create().startCommand(0, 1).get()
         assertEquals(null, shownPresentation())

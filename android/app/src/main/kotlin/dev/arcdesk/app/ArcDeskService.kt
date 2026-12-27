@@ -26,8 +26,12 @@ import dev.arcdesk.app.gl.Hud
 import dev.arcdesk.app.gl.SolidColourDrawer
 import dev.arcdesk.app.gl.TestSceneDrawer
 import dev.arcdesk.app.gl.TestSource
+import dev.arcdesk.app.replay.ReplaySteering
 import dev.arcdesk.core.Config
+import dev.arcdesk.core.ImuSample
 import dev.arcdesk.core.Quat
+import dev.arcdesk.core.ReplayDriver
+import dev.arcdesk.core.deg
 import java.io.File
 import java.io.FileDescriptor
 import java.io.PrintWriter
@@ -38,7 +42,9 @@ import java.io.PrintWriter
  * It draws the config's screens (`files/config.json`, the desktop's format; defaults without it)
  * with synthetic sources until real ones exist (5.2, 5.3). Start extras: `scene` = `pattern`
  * (default), `pieces`, `random` or `surface` (see [TestSource]) or `colour` (5.1's solid colour);
- * `still` = true to stop the pattern's marker at t = 0; and `hud` to show the overlay without head tracking, e.g. `lost,following,calibrating=0.5,flash` (tests).
+ * `still` = true to stop the pattern's marker at t = 0; `replay` = a recording in `files/` (ADIM) to
+ * steer the view with instead of the glasses, played in real time, or held at step `replayStep`
+ * (an int, 60 steps a second) with the marker at that moment (5.4); and `hud` to show the overlay without head tracking, e.g. `lost,following,calibrating=0.5,flash` (tests).
  * Foreground service type `connectedDevice`: the glasses are a USB device, and the screens come
  * over the network. `adb shell dumpsys activity service dev.arcdesk.app/.ArcDeskService` prints
  * [statusText], which the emulator and phone checks read.
@@ -65,11 +71,16 @@ class ArcDeskService : Service() {
         /** The solid colour of execution plan 5.1, until the renderer (5.2) draws real screens. */
         const val TEST_COLOUR = 0xFF2060C0.toInt()
 
-        fun start(context: Context, scene: String? = null, still: Boolean = false, hud: String? = null) {
+        /** Test extras the service takes (see the class comment); others are ignored. */
+        val TEST_EXTRAS = listOf("scene", "still", "hud", "replay", "replayStep")
+
+        fun start(context: Context, extras: android.os.Bundle? = null) {
             val i = Intent(context, ArcDeskService::class.java)
-            scene?.let { i.putExtra("scene", it) }
-            hud?.let { i.putExtra("hud", it) }
-            i.putExtra("still", still)
+            if (extras != null) {
+                val pass = android.os.Bundle(extras)
+                for (k in extras.keySet()) if (k !in TEST_EXTRAS) pass.remove(k)
+                i.putExtras(pass)
+            }
             context.startForegroundService(i)
         }
         fun stop(context: Context) { context.stopService(Intent(context, ArcDeskService::class.java)) }
@@ -91,6 +102,13 @@ class ArcDeskService : Service() {
     @Volatile private var drawing: FrameDrawer? = null
     private var still = false
     private var hudSpec = ""
+    private var replayName = ""
+    private var replayStep = -1
+    /** The `replay` recording's samples, read at start; null without one or when it can't be read. */
+    private var replaySamples: List<ImuSample>? = null
+    /** What steers the view when a recording does; for the status. */
+    @Volatile private var steering: ReplaySteering? = null
+    private var replayNote = ""
     private var config = Config()
     private var configNote = "defaults"
     private val started = SystemClock.elapsedRealtimeNanos()
@@ -126,12 +144,20 @@ class ArcDeskService : Service() {
         val newScene = intent?.getStringExtra("scene") ?: "pattern"
         val newStill = intent?.getBooleanExtra("still", false) ?: false
         val newHud = intent?.getStringExtra("hud") ?: ""
+        val newReplay = intent?.getStringExtra("replay") ?: ""
+        val newReplayStep = intent?.getIntExtra("replayStep", -1) ?: -1
         val oldConfig = config
         loadConfig()
-        if (presentation != null && (newScene != scene || newStill != still || newHud != hudSpec || config != oldConfig)) dismiss()
+        if (presentation != null && (newScene != scene || newStill != still || newHud != hudSpec || config != oldConfig ||
+                newReplay != replayName || newReplayStep != replayStep)
+        ) {
+            dismiss()
+        }
         scene = newScene
         still = newStill
         hudSpec = newHud
+        replayStep = newReplayStep
+        if (newReplay != replayName || replaySamples == null) loadReplay(newReplay)
         update()
         return START_NOT_STICKY
     }
@@ -155,13 +181,45 @@ class ArcDeskService : Service() {
     private fun drawer(): FrameDrawer = when (scene) {
         "colour" -> SolidColourDrawer(TEST_COLOUR)
         else -> {
-            val clock: () -> Double = if (still) ({ 0.0 }) else ({ (SystemClock.elapsedRealtimeNanos() - started) / 1e9 })
-            val hud = parseHud(hudSpec)
             val kind = TestSceneDrawer.parseKind(scene) ?: TestSource.PATTERN
-            // head tracking steers it in 5.4
-            TestSceneDrawer(config, kind, still, view = { Quat.IDENTITY }, clock = clock, hud = { hud })
+            val steer = replaySteering()
+            steering = steer
+            val elapsed = { (SystemClock.elapsedRealtimeNanos() - started) / 1e9 }
+            when {
+                steer == null -> {
+                    val hud = parseHud(hudSpec)
+                    val clock: () -> Double = if (still) ({ 0.0 }) else elapsed
+                    TestSceneDrawer(config, kind, still, view = { Quat.IDENTITY }, clock = clock, hud = { hud })
+                }
+                steer.held -> {
+                    // the desktop's render-replay frame at that step: marker and follow indicator included
+                    val t = steer.seconds
+                    TestSceneDrawer(config, kind, still = true, view = { steer.current }, clock = { t }, hud = { Hud(following = steer.following) })
+                }
+                else -> TestSceneDrawer(
+                    config, kind, still, view = { steer.view(SystemClock.elapsedRealtimeNanos()) }, clock = elapsed,
+                    hud = { Hud(following = steer.following) },
+                )
+            }
         }
     }.also { drawing = it }
+
+    /** Reads the recording the `replay` extra names (in `files/`); without one, or if it can't be read, nothing steers. */
+    private fun loadReplay(name: String) {
+        replayName = name
+        replaySamples = null
+        replayNote = ""
+        if (name.isEmpty()) return
+        try {
+            replaySamples = ReplayDriver.samplesOf(File(filesDir, name).readBytes())
+            replayNote = name
+        } catch (e: Exception) {    // a missing or broken recording: draw unsteered, and say why
+            replayNote = "unreadable (${e.javaClass.simpleName}: ${e.message})"
+        }
+    }
+
+    private fun replaySteering(): ReplaySteering? =
+        replaySamples?.let { ReplaySteering(it, { config.poseSettings() }, replayStep.takeIf { s -> s >= 0 }) }
 
     override fun onBind(intent: Intent?): IBinder = binder
 
@@ -240,6 +298,19 @@ class ArcDeskService : Service() {
             appendLine("presentation=shown display=${shown.id} requestedMode=${shownMode}")
             appendLine("scene=$scene still=$still hud=${hudSpec.ifEmpty { "-" }} screens=${config.screens.size} stereo=${config.stereo}")
             appendLine("config=$configNote")
+            if (replayName.isNotEmpty()) {
+                val st = steering
+                if (st == null || replaySamples == null) {
+                    appendLine("replay=$replayNote${if (replaySamples != null) " step=- (not drawing yet)" else ""}")
+                } else {
+                    val (yaw, pitch, roll) = st.current.yawPitchRoll()
+                    appendLine(
+                        "replay=$replayNote step=${st.step} last=${st.lastStep} held=${st.held} loops=${st.loops}" +
+                            " t=${"%.3f".format(st.seconds)} yaw=${"%.3f".format(deg(yaw))} pitch=${"%.3f".format(deg(pitch))}" +
+                            " roll=${"%.3f".format(deg(roll))} following=${st.following}",
+                    )
+                }
+            }
             appendLine("frames=${s.frames} fps=${"%.1f".format(s.fps)} maxIntervalMs=${"%.1f".format(s.maxIntervalMs)} surface=${s.width}x${s.height}")
             appendLine("render=${s.phase} initMs=${s.initMs} firstFrameMs=${s.firstFrameMs}")
             if (s.glRenderer.isNotEmpty()) appendLine("gl=${s.glRenderer}")

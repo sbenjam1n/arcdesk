@@ -25,6 +25,34 @@ log = logging.getLogger("arcdesk.replay_render")
 T0 = 1.0          # the recording starts at this host time (0 means "no sample yet" to the filter)
 
 
+def replay_views(cfg: Config, samples: list, fps: float = 60.0):
+    """Play IMU `samples` through the filter and pose controller on the recording's own clock, `fps`
+    steps a second, yielding (step, seconds since the start, view quaternion, following) for every
+    step. This loop is what the Android app's ReplayDriver ports (execution plan 5.4): keep the two in
+    step; testdata/golden/sim_golden.replay.json pins it (scripts/make_golden.py)."""
+    times, t = [], T0
+    for i, s in enumerate(samples):
+        if i:
+            t += s.dt
+        times.append(t)
+    duration = times[-1] - T0
+    filt = OrientationFilter()
+    pose = PoseController(cfg, filt)
+    fed = 0
+    recentered = False
+    for k in range(int(math.floor(duration * fps + 1e-9)) + 1):
+        now = T0 + k / fps
+        while fed < len(samples) and times[fed] <= now + 1e-9:
+            s = samples[fed]
+            filt.update(ImuSample(gyro=s.gyro, accel=s.accel, dt=s.dt, t_host=times[fed]))
+            fed += 1
+        if not recentered and filt.samples > 200:      # as App.run does
+            pose.recenter()
+            recentered = True
+        q = pose.view(now)                              # every step: follow mode integrates over steps
+        yield k, now - T0, q, pose.following
+
+
 def render_replay(cfg: Config, recording: str, out_dir: str, every: float = 0.5, fps: float = 60.0,
                   size=(1280, 720), png: bool = True) -> dict:
     """Render `recording` and write the frames taken every `every` seconds to `out_dir`.
@@ -36,15 +64,7 @@ def render_replay(cfg: Config, recording: str, out_dir: str, every: float = 0.5,
     samples = list(adim.imu_samples(frames))
     if not samples:
         raise ValueError(f"{recording}: no IMU samples")
-    times, t = [], T0
-    for i, s in enumerate(samples):
-        if i:
-            t += s.dt
-        times.append(t)
-    duration = times[-1] - T0
-
-    filt = OrientationFilter()
-    pose = PoseController(cfg, filt)
+    duration = sum(s.dt for s in samples[1:])
     clock = [0.0]
     out = Path(out_dir)
     out.mkdir(parents=True, exist_ok=True)
@@ -55,33 +75,21 @@ def render_replay(cfg: Config, recording: str, out_dir: str, every: float = 0.5,
     try:
         r.set_screens([(s, TestPattern(s.width_px, s.height_px, label=s.name, clock=lambda: clock[0]))
                        for s in cfg.screens])
-        n_frames = int(math.floor(duration * fps + 1e-9))
         step = max(1, int(round(every * fps)))
-        fed = 0
-        recentered = False
-        for k in range(n_frames + 1):
-            now = T0 + k / fps
-            while fed < len(samples) and times[fed] <= now + 1e-9:
-                s = samples[fed]
-                filt.update(ImuSample(gyro=s.gyro, accel=s.accel, dt=s.dt, t_host=times[fed]))
-                fed += 1
-            if not recentered and filt.samples > 200:      # as App.run does
-                pose.recenter()
-                recentered = True
-            q = pose.view(now)                              # every frame: follow mode integrates over frames
+        for k, t, q, following in replay_views(cfg, samples, fps):
             if k % step:
                 continue
-            clock[0] = now - T0
-            r.draw(q, {"following": pose.following}, capture=True)
+            clock[0] = t
+            r.draw(q, {"following": following}, capture=True)
             img = r.last_capture
             name = f"frame_{k:05d}.png"
             if png:
                 from .renderer import write_png
                 write_png(str(out / name), img)
             yaw, pitch, roll = (math.degrees(a) for a in q_yaw_pitch_roll(q))
-            shots.append({"frame": k, "t": round(now - T0, 6), "file": name if png else None,
+            shots.append({"frame": k, "t": round(t, 6), "file": name if png else None,
                           "yaw": round(yaw, 3), "pitch": round(pitch, 3), "roll": round(roll, 3),
-                          "following": pose.following, "sha256": hashlib.sha256(img.tobytes()).hexdigest()})
+                          "following": following, "sha256": hashlib.sha256(img.tobytes()).hexdigest()})
     finally:
         r.close()
     manifest = {"recording": Path(recording).name, "device": meta.get("device"), "fps": fps, "every": every,

@@ -8,8 +8,9 @@ The desktop tests (`tests/`) and the Android app's tests (`android/`) both use t
 | `rayneo/info_frame.hex` | the same glasses' device-info reply (type `0xC8`, firmware "Feb 18 2025") |
 | `recordings/*.adim` | head-tracking recordings in the [ADIM format](../docs/adim-format.md) |
 | `golden/*.jsonl` | expected outputs of the desktop orientation filter for those recordings |
+| `golden/sim_golden.replay.json` | the golden recording played the way `arcdesk render-replay` plays it (filter and pose at 60 steps a second): the head orientation every 6th step, with an anchored and a follow config |
 
-Regenerate the simulated golden pair with `scripts/make_golden.py`. Add real recordings with `arcdesk record testdata/recordings/<name>.adim --seconds N`. Keep files small: at 500 Hz, ADIM is about 17 KB per second.
+Regenerate the simulated golden files with `scripts/make_golden.py`. Add real recordings with `arcdesk record testdata/recordings/<name>.adim --seconds N`. Keep files small: at 500 Hz, ADIM is about 17 KB per second.
 
 ## `rfb/`: recorded VNC sessions
 

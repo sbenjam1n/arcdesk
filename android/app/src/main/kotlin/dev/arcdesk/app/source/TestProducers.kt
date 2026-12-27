@@ -39,13 +39,14 @@ object TestProducers {
     }
 
     /**
-     * The test pattern, generated off the GL thread. With [still] the marker stays at t = 0;
-     * otherwise it moves along the top, one small dirty rectangle per change, about 60 times a second.
+     * The test pattern, generated off the GL thread. With [still] the marker stays where [clock]
+     * puts it at the start (t = 0, or a replay's moment); otherwise it moves along the top, one small
+     * dirty rectangle per change, about 60 times a second.
      */
     fun pattern(source: PixelBufferSource, w: Int, h: Int, label: String, still: Boolean, clock: () -> Double) {
         val stop = loop("arcdesk-pattern-$label") { stopped ->
             val base = TestPattern.make(w, h, label)
-            val first = patternArgb(w, h, label, if (still) 0.0 else clock())
+            val first = patternArgb(w, h, label, clock())
             source.edit {
                 resize(w, h)
                 first.copyInto(pixels)
@@ -155,9 +156,9 @@ object TestProducers {
         override fun start(surface: Surface, width: Int, height: Int) {
             finished = false
             stop = loop("arcdesk-canvas-$label") { stopped ->
-                // still: the whole pattern with its marker at t = 0, exactly the desktop's picture
+                // still: the whole pattern with its marker where the clock puts it, exactly the desktop's picture
                 val base = Bitmap.createBitmap(
-                    patternArgb(width, height, label, if (still) 0.0 else null), width, height, Bitmap.Config.ARGB_8888,
+                    patternArgb(width, height, label, if (still) clock() else null), width, height, Bitmap.Config.ARGB_8888,
                 )
                 val marker = Paint().apply { color = 0xFFFF5050.toInt() }
                 val bandTop = TestPattern.STRIP_Y.toFloat()

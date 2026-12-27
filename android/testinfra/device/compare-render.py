@@ -110,6 +110,12 @@ def device_frame(config: Path, size: tuple[int, int], serial: str, hud: str, sce
         time.sleep(0.5)
     else:
         raise SystemExit("the device didn't render the case in time:\n" + "\n".join(s.get("lines", [])))
+    return screenshot(s, size)
+
+
+def screenshot(s: dict, size: tuple[int, int]) -> np.ndarray:
+    """The display the presentation is shown on (from status `s`), as RGBA."""
+    w, h = size
     shown = s["display"]
     name = next(ln.split('"')[1] for ln in s["lines"] if ln.startswith(f"display {shown} "))
     ids = shell("dumpsys SurfaceFlinger --display-id").splitlines()

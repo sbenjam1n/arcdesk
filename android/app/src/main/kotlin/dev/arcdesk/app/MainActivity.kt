@@ -24,8 +24,8 @@ import dev.arcdesk.app.display.AndroidDisplays
 /**
  * The phone side for now (execution plan 5.1): start and stop drawing on the glasses, and the
  * service's status. The control panel comes in 5.9. For scripts, the extras `start` and `stop`
- * do what the buttons do: `am start -n dev.arcdesk.app/.MainActivity --ez start true`; `scene`
- * `still` and `hud` are passed on to [ArcDeskService].
+ * do what the buttons do: `am start -n dev.arcdesk.app/.MainActivity --ez start true`; the test
+ * extras (`scene`, `still`, `hud`, `replay`, `replayStep`) are passed on to [ArcDeskService].
  */
 class MainActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
@@ -111,19 +111,19 @@ class MainActivity : Activity() {
 
     private fun handleExtras(intent: Intent?) {
         if (intent?.getBooleanExtra("start", false) == true) {
-            startGlasses(intent.getStringExtra("scene"), intent.getBooleanExtra("still", false), intent.getStringExtra("hud"))
+            startGlasses(intent.extras)
         }
         if (intent?.getBooleanExtra("stop", false) == true) ArcDeskService.stop(this)
     }
 
-    private fun startGlasses(scene: String? = null, still: Boolean = false, hud: String? = null) {
+    private fun startGlasses(extras: android.os.Bundle? = null) {
         if (Build.VERSION.SDK_INT >= 33 &&
             checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
         ) {
             // the service runs either way; the permission only lets its notification show
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), 1)
         }
-        ArcDeskService.start(this, scene, still, hud)
+        ArcDeskService.start(this, extras)
     }
 
     private fun idleText(): String = buildString {

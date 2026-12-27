@@ -725,7 +725,7 @@ Ideas, roughly in order:
   - Confirm the RayNeo button codes.
 - **OpenXR on Linux:** a RayNeo driver for Monado, so VR apps can use the glasses as a headset that tracks rotation only.
 - **Packaging:** Homebrew and PyPI.
-- **ArcDesk for Android** (in development, [`android/`](android/README.md)). It shows floating screens on the glasses from a phone, with VNC remote desktops and a built-in SSH terminal as first-class screen sources. Its shared Kotlin core already reproduces the desktop head tracking exactly, its VNC client decodes a real TigerVNC desktop pixel for pixel, its SSH service carries terminals and VNC over one connection per host, and its terminal emulator matches recordings of vim, htop and tmux. See the [execution plan](Plans/arcdesk-android-execution-plan-v1.21.md).
+- **ArcDesk for Android** (in development, [`android/`](android/README.md)). It shows floating screens on the glasses from a phone, with VNC remote desktops and a built-in SSH terminal as first-class screen sources. Its shared Kotlin core already reproduces the desktop head tracking exactly, its VNC client decodes a real TigerVNC desktop pixel for pixel, its SSH service carries terminals and VNC over one connection per host, and its terminal emulator matches recordings of vim, htop and tmux. See the [execution plan](Plans/arcdesk-android-execution-plan-v1.22.md).
 
 ## Development
 
@@ -749,6 +749,7 @@ The unit tests cover:
 - the control server's security checks,
 - replay rendering: a recorded session rendered twice, offscreen, must give identical frames (`tests/test_replay_render.py`; it needs OpenGL, so CI runs the tests under Xvfb with Mesa).
 - HUD drawing: each overlay rectangle is drawn exactly once, so translucent parts blend evenly (`tests/test_renderer_hud.py`, also OpenGL).
+- the replay loop: the head orientation `render-replay` computes at each step of the golden recording, anchored and in follow mode, is pinned in `testdata/golden/sim_golden.replay.json`, which the Android app reproduces (`tests/test_adim.py`).
 
 ### Linux end-to-end test in Docker
 

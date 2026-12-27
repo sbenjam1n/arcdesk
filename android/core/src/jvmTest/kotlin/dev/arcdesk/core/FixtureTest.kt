@@ -52,6 +52,36 @@ class FixtureTest {
     }
 
     /**
+     * Execution plan 5.4: the replay driver reproduces desktop render-replay's views at every 6th step
+     * of the golden recording, anchored and in follow mode.
+     */
+    @Test fun replayDriverMatchesDesktopRenderReplay() {
+        val samples = ReplayDriver.samplesOf(File(root, "recordings/sim_golden.adim").readBytes())
+        val golden = Json.parseToJsonElement(File(root, "golden/sim_golden.replay.json").readText()).jsonObject
+        assertEquals(60.0, golden["fps"]!!.jsonPrimitive.double)
+        val configs = golden["configs"]!!.jsonObject
+        assertEquals(setOf("default.json", "triple_follow.json"), configs.keys)
+        for ((name, c) in configs) {
+            val cfg = Config.fromJson(File(root, "config/$name").readText())
+            val steps = c.jsonObject["steps"]!!.jsonArray.map { it.jsonObject }
+            val d = ReplayDriver(samples, cfg.poseSettings())
+            assertEquals(steps.last()["k"]!!.jsonPrimitive.int / 6, d.lastStep / 6, name)
+            var worst = 0.0
+            var followed = 0
+            for (e in steps) {
+                val k = e["k"]!!.jsonPrimitive.int
+                val q = d.advanceTo(k)
+                val want = e["q"]!!.jsonArray.map { it.jsonPrimitive.double }
+                worst = maxOf(worst, (0 until 4).maxOf { abs(q.toList()[it] - want[it]) })
+                assertEquals(e["following"]!!.jsonPrimitive.boolean, d.following, "$name following at step $k")
+                if (d.following) followed++
+            }
+            assertTrue(worst < 1e-9, "$name: worst quaternion difference $worst")
+            if (name == "triple_follow.json") assertTrue(followed > 5) else assertEquals(0, followed)
+        }
+    }
+
+    /**
      * MT-5: the Kotlin filter reproduces the desktop filter on the golden recording within 0.01 deg.
      * (In practice the two agree to ~1e-12 rad: same algorithm, same doubles.)
      */

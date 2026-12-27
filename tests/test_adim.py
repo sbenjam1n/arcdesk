@@ -140,6 +140,29 @@ def test_golden_fixture_matches_python_filter():
     assert [round(math.degrees(b), 2) for b in expected[-1]["bias"]] == [0.4, -0.3, 0.2]
 
 
+def test_replay_golden_matches_the_replay_loop():
+    """testdata/golden/sim_golden.replay.json must match today's replay loop (render-replay's), which
+    the Android ReplayDriver reproduces (android/core FixtureTest). Else re-run scripts/make_golden.py
+    and port the change."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("make_golden", ROOT / "scripts" / "make_golden.py")
+    mg = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mg)
+    _, frames = adim.read(REC)
+    expected = json.loads((ROOT / "testdata" / "golden" / "sim_golden.replay.json").read_text())
+    got = mg.replay_outputs(frames)
+    assert got.keys() == expected.keys() and got["configs"].keys() == expected["configs"].keys()
+    for name, e in expected["configs"].items():
+        g = got["configs"][name]
+        assert g["mode"] == e["mode"] and len(g["steps"]) == len(e["steps"])
+        for gs, es in zip(g["steps"], e["steps"]):
+            assert gs["k"] == es["k"] and gs["following"] == es["following"]
+            assert max(abs(a - b) for a, b in zip(gs["q"], es["q"])) < 1e-12
+    # the recording looks around (about 25 degrees either way) and follow mode moves the scene
+    assert any(s["following"] for s in expected["configs"]["triple_follow.json"]["steps"])
+    assert not any(s["following"] for s in expected["configs"]["default.json"]["steps"])
+
+
 def test_crosslang_fixture_is_what_the_writer_produces(tmp_path):
     """testdata/recordings/crosslang.adim is also reproduced byte for byte by the Kotlin writer
     (android/core FixtureTest), so files written by either language read back identically in both."""
