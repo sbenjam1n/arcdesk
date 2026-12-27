@@ -1,9 +1,9 @@
 # ArcDesk for Android: Implementation Index
 
-Index Version: 1.24
+Index Version: 1.25
 Created: 2026-12-14
 Updated: 2026-12-27
-Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). ~~The filter can take a slow steady turn for gyro bias (section 5).~~ **[v1.24]** Fixed: a slowing or quickening turn is no longer taken for gyro bias (execution plan 1.12, section 5). **[v1.16]** VNC screens are built (execution plan 5.6): each remote monitor in its own texture (section 8.4), and TigerVNC's cursor rules recorded (section 8.7). **[v1.17]** Terminal screens are built (execution plan 5.7): tmux over SSH renders and scrolls smoothly in the emulator (section 11). **[v1.18]** Input and gaze focus are built (execution plan 5.8): typing reaches the screen you look at in the emulator (section 15). **[v1.19]** Secrets are encrypted with a Keystore key (execution plan 5.10, section 12). **[v1.20]** The phone UI is built (execution plan 5.9): every screen field can be edited live (sections 16 and 17). **[v1.21]** Discovery and Wake-on-LAN are built (execution plan 5.11, section 8.9). **[v1.22]** The glasses' USB driver is built and tested against fake devices for every failure mode F1 to F6 (execution plan 5.12, sections 5 and 26); not yet run on real glasses. **[v1.23]** The Glasses USB Probe (S11) is built: one tap on the Status tab, a report to share (execution plan 6.1, section 26). **[v1.24]** The filter no longer takes a slowing turn for gyro bias (execution plan 1.12, section 5).
+Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). ~~The filter can take a slow steady turn for gyro bias (section 5).~~ **[v1.24]** Fixed: a slowing or quickening turn is no longer taken for gyro bias (execution plan 1.12, section 5). **[v1.16]** VNC screens are built (execution plan 5.6): each remote monitor in its own texture (section 8.4), and TigerVNC's cursor rules recorded (section 8.7). **[v1.17]** Terminal screens are built (execution plan 5.7): tmux over SSH renders and scrolls smoothly in the emulator (section 11). **[v1.18]** Input and gaze focus are built (execution plan 5.8): typing reaches the screen you look at in the emulator (section 15). **[v1.19]** Secrets are encrypted with a Keystore key (execution plan 5.10, section 12). **[v1.20]** The phone UI is built (execution plan 5.9): every screen field can be edited live (sections 16 and 17). **[v1.21]** Discovery and Wake-on-LAN are built (execution plan 5.11, section 8.9). **[v1.22]** The glasses' USB driver is built and tested against fake devices for every failure mode F1 to F6 (execution plan 5.12, sections 5 and 26); not yet run on real glasses. **[v1.23]** The Glasses USB Probe (S11) is built: one tap on the Status tab, a report to share (execution plan 6.1, section 26). **[v1.24]** The filter no longer takes a slowing turn for gyro bias (execution plan 1.12, section 5). **[v1.25]** The L4 dongle design study is written (execution plan 6.5, section 26.4).
 Scope: an Android app that turns display glasses connected to a phone into a workspace of floating, head-anchored screens. Remote desktops over VNC are a first-class screen source.
 
 ---
@@ -730,7 +730,7 @@ All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
 - [ ] S11 Build the Glasses USB Probe tool before the phone arrives. It runs fallback levels L0–L2 automatically and exports a report (sections 25.5, 26.3). **[v1.23]** Built for L0 and L1 and tested against fake devices (execution plan 6.1). L2 is only detected (Shizuku installed, root found), since L2 isn't built. Left: a session with the glasses on the XP8 (7.1).
 - [ ] S12 L5 prototype, phone-free: a XIAO nRF52840 Sense streams IMU data over Bluetooth into desktop ArcDesk (`--tracker ble:`).
 - [ ] S13 L6 prototype, phone-free: webcam head pose (MediaPipe) on the Mac feeds desktop ArcDesk as a yaw-correction source.
-- [ ] S14 L4 design study: off-the-shelf USB-C passthrough options that keep DisplayPort Alt Mode, and an MCU for USB host. Paper study, no build yet.
+- [ ] S14 L4 design study: off-the-shelf USB-C passthrough options that keep DisplayPort Alt Mode, and an MCU for USB host. Paper study, no build yet. **[v1.25]** Written: [`Plans/arcdesk-l4-dongle-study-v1.0.md`](arcdesk-l4-dongle-study-v1.0.md) (execution plan 6.5).
 - [ ] S15 `arcdesk record`, `arcdesk imu-bridge` and `--tracker replay:` in desktop ArcDesk, using the shared sample format (section 27).
 
 ### Phase 1: Core
@@ -1069,6 +1069,18 @@ Background: Android's `claimInterface(intf, force = true)` disconnects the kerne
   - impedance-controlled high-speed lanes,
   - untouched USB-PD alt-mode negotiation,
   - an enclosure.
+- **[v1.25]** The design study (S14, execution plan 6.5) is [`Plans/arcdesk-l4-dongle-study-v1.0.md`](arcdesk-l4-dongle-study-v1.0.md). In short:
+  - A straight passthrough board (plug to receptacle, pin to pin) needs no mux, redriver or PD controller: the phone and the glasses still negotiate Alt Mode end to end.
+  - The glasses-side USB 2.0 pair goes to an ESP32-S3, a hardware full-speed host with built-in Bluetooth LE. The samples go to the phone as `.adim` frames over GATT, the same client as L5. Bluetooth is the only link that works under F1.
+  - The RP2350 with PIO-USB is the alternative if a USB serial link to the phone is wanted.
+  - Six go/no-go gates, cheapest first:
+    - G1: the glasses' sensor streams at 500 Hz on a full-speed host (a development board and a breakout, no video).
+    - G2: the phone loses nothing when the glasses' USB is taken, such as audio if it goes over USB.
+    - G3: video through the board for 30 minutes.
+    - G4: 15 ms median latency added, or less.
+    - G5: 0.3 W, or less.
+    - G6: $15 or less at 100 units.
+  - The parts cost about $10 to $20 a prototype. D13 stands: L4 only if L0 to L3 fail and L5 isn't good enough.
 
 ### 26.5 Bonus uses, even if L0 works
 
@@ -1155,6 +1167,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-27 | 1.25 | Section 26.4: the L4 dongle study (S14) written and linked, `Plans/arcdesk-l4-dongle-study-v1.0.md` (execution plan 6.5): straight passthrough, ESP32-S3 over Bluetooth LE, gates G1 to G6. |
 | 2026-12-27 | 1.24 | Section 5: the v1.15 finding fixed (execution plan 1.12). A rest window counts only if its halves agree within 0.3°/s, so the slowing ends of a turn aren't taken for bias; desktop and port alike, golden files unchanged. A constant slow turn is still indistinguishable. |
 | 2026-12-27 | 1.23 | Section 26 and S11: the Glasses USB Probe built (execution plan 6.1). It runs L0 and L1 with the app's driver, reports F1 to F6 with each try and what to do next, and is shared with one tap. L2 is only detected. |
 | 2026-12-27 | 1.22 | Sections 5 and 26: the glasses' USB driver built (execution plan 5.12), L0 and L1, with F1 to F6 diagnosed; tested against fakes. Correction: the port's RayNeo command values were wrong (its "2D" was the 3D command); now as the desktop driver. |
