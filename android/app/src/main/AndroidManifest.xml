@@ -10,6 +10,9 @@
     <uses-permission android:name="android.permission.CHANGE_NETWORK_STATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
+    <!-- The glasses' motion sensor over USB (execution plan 5.12); phones without USB host still run the app -->
+    <uses-feature android:name="android.hardware.usb.host" android:required="false" />
+
     <!-- GLES 3 renderer (decision D3) -->
     <uses-feature android:glEsVersion="0x00030000" android:required="true" />
 
@@ -30,6 +33,13 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <!-- glasses plugged in: offer ArcDesk, which starts on them -->
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/device_filter" />
         </activity>
         <service
             android:name=".ArcDeskService"

@@ -1,6 +1,6 @@
 package dev.arcdesk.app
 
-import dev.arcdesk.app.tracking.BridgeSteering
+import dev.arcdesk.app.tracking.bridgeSteering
 import dev.arcdesk.core.Adim
 import dev.arcdesk.core.PoseSettings
 import dev.arcdesk.core.Vec3
@@ -11,7 +11,7 @@ import org.junit.Test
 import java.net.ServerSocket
 import kotlin.concurrent.thread
 
-class BridgeSteeringTest {
+class LiveSteeringTest {
     @Test fun aLeftTurnFromTheBridgeTurnsTheViewLeft() {
         ServerSocket(0).use { server ->
             val sent = thread(isDaemon = true) {
@@ -28,7 +28,7 @@ class BridgeSteeringTest {
                     Thread.sleep(500)
                 }
             }
-            val s = BridgeSteering("127.0.0.1", server.localPort, PoseSettings(jitterDeg = 0.0), System::nanoTime)
+            val s = bridgeSteering("127.0.0.1", server.localPort, PoseSettings(jitterDeg = 0.0), System::nanoTime)
             s.start()
             val deadline = System.nanoTime() + 5_000_000_000L
             while (s.tracker.stats().samples < 600 && System.nanoTime() < deadline) Thread.sleep(10)

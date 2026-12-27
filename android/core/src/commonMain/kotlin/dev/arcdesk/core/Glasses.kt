@@ -44,11 +44,15 @@ class RayNeoParser(var wornThreshold: Double = 0.0) {
         const val CMD_INFO = 0x00
         const val CMD_IMU_ON = 0x01
         const val CMD_IMU_OFF = 0x02
-        const val CMD_2D = 0x06
-        const val CMD_3D = 0x08
-        const val CMD_60HZ = 0x0A
-        const val CMD_120HZ = 0x0B
-        val NOTIFY = mapOf(0x41 to "sleep", 0x42 to "wake", 0x43 to "button", 0x44 to "wheel_double")
+        // as arcdesk/devices/rayneo.py, which was checked on the glasses (ProtocolParityTest compares them)
+        const val CMD_3D = 0x06
+        const val CMD_2D = 0x07
+        const val CMD_60HZ = 0x20
+        const val CMD_120HZ = 0x21
+        val NOTIFY = mapOf(
+            0x41 to "sleep", 0x42 to "wake", 0x49 to "button", 0x59 to "button", 0x51 to "volume_down", 0x52 to "volume_up",
+            0x09 to "brightness", 0x54 to "wheel", 0x57 to "wheel_long", 0x22 to "wheel_double",
+        )
 
         /** A 64-byte command frame (hidapi needs a leading report id 0; UsbManager does not). */
         fun command(cmd: Int, value: Int = 0, payload: ByteArray = ByteArray(0)): ByteArray {

@@ -1,9 +1,9 @@
 # ArcDesk for Android: Implementation Index
 
-Index Version: 1.21
+Index Version: 1.22
 Created: 2026-12-14
 Updated: 2026-12-27
-Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). The filter can take a slow steady turn for gyro bias (section 5). **[v1.16]** VNC screens are built (execution plan 5.6): each remote monitor in its own texture (section 8.4), and TigerVNC's cursor rules recorded (section 8.7). **[v1.17]** Terminal screens are built (execution plan 5.7): tmux over SSH renders and scrolls smoothly in the emulator (section 11). **[v1.18]** Input and gaze focus are built (execution plan 5.8): typing reaches the screen you look at in the emulator (section 15). **[v1.19]** Secrets are encrypted with a Keystore key (execution plan 5.10, section 12). **[v1.20]** The phone UI is built (execution plan 5.9): every screen field can be edited live (sections 16 and 17). **[v1.21]** Discovery and Wake-on-LAN are built (execution plan 5.11, section 8.9).
+Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). The filter can take a slow steady turn for gyro bias (section 5). **[v1.16]** VNC screens are built (execution plan 5.6): each remote monitor in its own texture (section 8.4), and TigerVNC's cursor rules recorded (section 8.7). **[v1.17]** Terminal screens are built (execution plan 5.7): tmux over SSH renders and scrolls smoothly in the emulator (section 11). **[v1.18]** Input and gaze focus are built (execution plan 5.8): typing reaches the screen you look at in the emulator (section 15). **[v1.19]** Secrets are encrypted with a Keystore key (execution plan 5.10, section 12). **[v1.20]** The phone UI is built (execution plan 5.9): every screen field can be edited live (sections 16 and 17). **[v1.21]** Discovery and Wake-on-LAN are built (execution plan 5.11, section 8.9). **[v1.22]** The glasses' USB driver is built and tested against fake devices for every failure mode F1 to F6 (execution plan 5.12, sections 5 and 26); not yet run on real glasses.
 Scope: an Android app that turns display glasses connected to a phone into a workspace of floating, head-anchored screens. Remote desktops over VNC are a first-class screen source.
 
 ---
@@ -214,6 +214,13 @@ Repository location is decision D1. The proposal is an `android/` folder in the 
 - **Claiming the interface:** `claimInterface(intf, force = true)` detaches the kernel HID driver from the vendor interface.
   - Read reports from the interrupt IN endpoint with `UsbRequest` or `bulkTransfer`.
   - Send commands on the interrupt OUT endpoint, or as `SET_REPORT` control transfers if there is no OUT endpoint. [VERIFY which one the RayNeo uses.]
+- **[v1.22]** Built (execution plan 5.12), tested against fake devices and not yet on glasses (that is 7.1):
+  - The driver (core `usb/UsbGlassesTracker`) works on an abstract USB host. The app implements it over `UsbManager` and `UsbDeviceConnection`.
+  - It finds the glasses by VID and asks for permission once per plug-in; the answer comes back by a broadcast to the app only. It claims the sensor's interface with force, and sends the start commands on the interrupt OUT endpoint, or by `SET_REPORT` if there is none or it fails. So the [VERIFY] above doesn't block: both ways are built.
+  - Reports are read from the interrupt IN endpoint with `bulkTransfer`, which Android uses for interrupt endpoints too. A failing read returns at once and a timeout after the wait; the driver tells them apart by the time taken, since Android returns -1 for both.
+  - After 1.5 s without data the sensor is sent IMU on again; after 5 s the glasses are opened again, as on the desktop.
+  - The device filter is in the manifest: Android offers ArcDesk when the glasses are plugged in, and the app then starts on them.
+  - The service reads the sensor while the config's `tracker` is `auto`, `usb`, `rayneo` or `xreal`, with `imu_axes` and `worn_threshold` applied. The scene follows the sensor once motion frames have come in, so a phone without the glasses on its USB draws as before.
 - **Risk R1:** the head-tracking interface must stay reachable while the glasses are in DisplayPort Alt Mode. This is expected, because the USB 2.0 lines are separate, but it is the first spike (S1).
   - [v1.2] If direct access fails, ArcDesk doesn't give up on head tracking. See the fallback ladder in section 26.
 
@@ -225,6 +232,7 @@ Port these from `arcdesk/devices/rayneo.py` and `arcdesk/devices/xreal.py`:
   - Frames start `66 <cmd> <value>` from host to glasses, and `99 <type>` back.
   - The IMU frame is type `0x65`; acks and events are type `0xC8`.
   - Commands cover IMU on/off, 3D/2D and 60/120 Hz.
+  - **[v1.22]** Correction: the first port had other command and notification values than the desktop driver, which was checked on the glasses. Its "2D" (`0x06`) is the desktop's 3D command. They now match: 3D `0x06`, 2D `0x07`, 60 Hz `0x20`, 120 Hz `0x21`, and the desktop's ten notification codes. A test reads `rayneo.py` to keep them the same. Nothing had sent the wrong values yet.
 - **XREAL:** frames are `AA <crc32> <len> <msgid>`; msgid `0x19` starts the IMU stream.
 - **Tests:** the real captured RayNeo frames in `tests/test_core.py` become Kotlin unit-test fixtures.
 
@@ -239,6 +247,7 @@ Port these from `arcdesk/devices/rayneo.py` and `arcdesk/devices/xreal.py`:
 
 - The same event names and default mapping as desktop: the main button recenters, and a wheel double-press cycles mode.
 - On wake or reconnect, recenter automatically.
+- **[v1.22]** Built (execution plan 5.12): the glasses' events go through the config's `buttons` map (desktop names: `button` recenters and `wheel_double` changes mode, by default). A new stream resets the filter and recenters after 200 samples, as the bridge does.
 
 ### Expansion ideas
 
@@ -717,7 +726,7 @@ All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
 ### Phase 1: Core
 
 - [ ] Gradle project in `android/` (Kotlin; minSdk per D2).
-- [ ] RayNeo driver (+ XREAL experimental), USB device filter, buttons.
+- [ ] RayNeo driver (+ XREAL experimental), USB device filter, buttons. **[v1.22]** Built and tested against fake devices (execution plan 5.12); left: on real glasses (7.1).
 - [ ] Fusion and pose ports with unit tests using desktop fixtures.
 - [ ] GLES renderer: curved screens, supersampling, stereo; frame pacing from S2.
 - [ ] `ScreenSource` interface; test-pattern source.
@@ -1025,6 +1034,10 @@ Background: Android's `claimInterface(intf, force = true)` disconnects the kerne
 3. If all software levels fail, the app explains which failure (F1–F6) occurred and offers the accessory options (L3, L5, L6, later L4), with setup guides.
 4. L7 is always available, so the app stays usable while an accessory is on its way.
 5. Several sources can run at once. For example, L5 provides rotation and L6 corrects yaw drift and adds lean-in depth (section 27.2).
+6. **[v1.22]** Built for L0 and L1 (execution plan 5.12):
+   - L0, then the L1 alternatives in order: release and claim again, then send the start commands twice; the other HID interfaces with an interrupt IN endpoint; `GET_REPORT` polling, which skips repeated reports. Short reads are put back together into 64-byte reports, and a lost piece is skipped.
+   - Each failure met is kept with a note (F1 to F6) and shown in the status (`usbFailure=`). A refused permission is not asked again until the glasses are plugged in again or the app asks. A permission lost on replug is noted under F6.
+   - Not built: remembering the working rung per phone and glasses, the explanation and accessory offer on the phone's screen, and L2.
 
 ### 26.4 Why L5 comes before L4 (D13)
 
@@ -1119,6 +1132,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-27 | 1.22 | Sections 5 and 26: the glasses' USB driver built (execution plan 5.12), L0 and L1, with F1 to F6 diagnosed; tested against fakes. Correction: the port's RayNeo command values were wrong (its "2D" was the 3D command); now as the desktop driver. |
 | 2026-12-27 | 1.21 | Section 8.9: discovery (`_rfb._tcp` and `_ssh._tcp`) and Wake-on-LAN built (execution plan 5.11). In the emulator, mDNS reaches the Mac one way only: its answers come back, but what the emulator announces doesn't get out. |
 | 2026-12-27 | 1.20 | Sections 16 and 17: the phone UI built (execution plan 5.9), with live editing of every screen field; workspaces, exports and a designed status view not built. SSH-07 noted. |
 | 2026-12-27 | 1.19 | Section 12 and SSH-06: Keystore-backed secrets built (execution plan 5.10); biometric unlock waits for the phone UI. R12 noted. |

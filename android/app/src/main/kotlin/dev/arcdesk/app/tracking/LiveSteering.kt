@@ -1,6 +1,7 @@
 package dev.arcdesk.app.tracking
 
 import dev.arcdesk.core.BridgeTracker
+import dev.arcdesk.core.HeadTracker
 import dev.arcdesk.core.OrientationFilter
 import dev.arcdesk.core.PoseController
 import dev.arcdesk.core.PoseSettings
@@ -9,20 +10,20 @@ import dev.arcdesk.core.TrackerOutput
 import dev.arcdesk.core.asSource
 
 /**
- * Steers the scene live from desktop ArcDesk's `arcdesk imu-bridge` (execution plan 5.5, rung C-4):
- * the real glasses on the computer, or its simulator, through the same filter and pose controller
- * as the glasses on the phone will use. Samples arrive on the tracker's thread and frames are drawn
- * on the GL thread, so both go through one lock. [clockNanos] is the clock for both: samples are
- * stamped with it on arrival and the pose is asked for the view at its time, so prediction covers
- * the time since the last sample.
+ * Steers the scene live from a [tracker]'s motion samples, through the filter and pose controller:
+ * the glasses on the phone's USB (5.12), or desktop ArcDesk's `arcdesk imu-bridge` (5.5, rung C-4).
+ * Samples arrive on the tracker's thread and frames are drawn on the GL thread, so both go through
+ * one lock. [clockNanos] is the clock for both: samples are stamped with it on arrival and the pose
+ * is asked for the view at its time, so prediction covers the time since the last sample. The
+ * tracker's other events (buttons, failures) go to [onEvent], on the tracker's thread.
  */
-class BridgeSteering(
-    host: String,
-    port: Int,
+class LiveSteering<T : HeadTracker>(
+    val tracker: T,
     settings: PoseSettings,
     private val clockNanos: () -> Long,
+    private val deviceSeconds: (T) -> Double = { 0.0 },
+    private val onEvent: (TrackerOutput.Event) -> Unit = {},
 ) {
-    val tracker = BridgeTracker(host, port, clockNanos)
     private val lock = Any()
     private val filter = OrientationFilter()
     private val pose = PoseController(settings, filter.asSource())
@@ -30,7 +31,7 @@ class BridgeSteering(
     private var sinceConnect = 0
     @Volatile var current: Quat = Quat.IDENTITY
         private set
-    /** The device time (seconds since the bridge's first sample) of the latest sample [current] includes. */
+    /** The device time (for the bridge: seconds since its first sample) of the latest sample [current] includes. */
     @Volatile var currentDeviceSeconds = 0.0
         private set
     @Volatile var following = false
@@ -50,10 +51,13 @@ class BridgeSteering(
                     recentered = true
                 }
             }
-            is TrackerOutput.Event -> if (o.name == "connected") synchronized(lock) {
-                filter.reset()                                  // a new stream: settle and recenter again
-                recentered = false
-                sinceConnect = 0
+            is TrackerOutput.Event -> {
+                if (o.name == "connected") synchronized(lock) {
+                    filter.reset()                              // a new stream: settle and recenter again
+                    recentered = false
+                    sinceConnect = 0
+                }
+                onEvent(o)
             }
             else -> {}
         }
@@ -77,8 +81,12 @@ class BridgeSteering(
     fun view(): Quat = synchronized(lock) {
         val q = pose.view(clockNanos() / 1e9)
         current = q
-        currentDeviceSeconds = tracker.lastDeviceSeconds
+        currentDeviceSeconds = deviceSeconds(tracker)
         following = pose.following
         q
     }
 }
+
+/** Steering from desktop ArcDesk's IMU bridge at [host]:[port]. */
+fun bridgeSteering(host: String, port: Int, settings: PoseSettings, clockNanos: () -> Long): LiveSteering<BridgeTracker> =
+    LiveSteering(BridgeTracker(host, port, clockNanos), settings, clockNanos, { it.lastDeviceSeconds })

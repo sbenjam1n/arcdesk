@@ -239,7 +239,8 @@ class MainActivity : Activity() {
     }
 
     private fun handleExtras(intent: Intent?) {
-        if (intent?.getBooleanExtra("start", false) == true) {
+        // the "start" extra, or glasses plugged in (Android opened the app for them, with USB permission)
+        if (intent?.getBooleanExtra("start", false) == true || intent?.action == android.hardware.usb.UsbManager.ACTION_USB_DEVICE_ATTACHED) {
             startGlasses(intent.extras)
         }
         if (intent?.getBooleanExtra("stop", false) == true) ArcDeskService.stop(this)

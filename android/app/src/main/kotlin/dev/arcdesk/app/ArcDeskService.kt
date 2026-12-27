@@ -48,7 +48,15 @@ import dev.arcdesk.core.ssh.SshHost
 import dev.arcdesk.core.ssh.SshKeyInfo
 import dev.arcdesk.core.ssh.SshKeyType
 import dev.arcdesk.core.ssh.SshKeys
-import dev.arcdesk.app.tracking.BridgeSteering
+import dev.arcdesk.app.tracking.LiveSteering
+import dev.arcdesk.app.tracking.bridgeSteering
+import dev.arcdesk.app.usb.AndroidUsbBus
+import dev.arcdesk.core.AxisMap
+import dev.arcdesk.core.TrackerOutput
+import dev.arcdesk.core.usb.RayNeoUsb
+import dev.arcdesk.core.usb.UsbClock
+import dev.arcdesk.core.usb.UsbGlassesTracker
+import dev.arcdesk.core.usb.XrealUsb
 import dev.arcdesk.app.net.Discovery
 import dev.arcdesk.core.net.WakeOnLan
 import dev.arcdesk.app.tracking.ReplaySteering
@@ -148,7 +156,11 @@ class ArcDeskService : Service() {
     private var replayNote = ""
     private var bridgeSpec = ""
     /** Live steering from a desktop bridge, while the `bridge` extra names one. */
-    @Volatile private var bridge: BridgeSteering? = null
+    @Volatile private var bridge: LiveSteering<BridgeTracker>? = null
+    /** The glasses' own motion sensor over USB (5.12), while the config's tracker allows it. */
+    @Volatile private var usb: LiveSteering<UsbGlassesTracker>? = null
+    private var usbBus: AndroidUsbBus? = null
+    private var usbSpec: String? = null
     private var bridgeNote = ""
     private var config = Config()
     private var configNote = "defaults"
@@ -222,6 +234,7 @@ class ArcDeskService : Service() {
             dismiss()
         }
         if (bridgeChanged) startBridge(newBridge)
+        startUsb()
         val newSecrets = importSecrets() > 0
         if (vnc == null || config != oldConfig || newSecrets) startVnc()
         // without the extra, the fingerprints passed before still hold
@@ -288,6 +301,7 @@ class ArcDeskService : Service() {
         main.removeCallbacks(save)
         main.postDelayed(save, 300)
         bridge?.settings(new.poseSettings())
+        usb?.settings(new.poseSettings())
         if (change == ConfigChange.LIVE) {
             (drawing as? ScreensDrawer)?.update(new)
             input?.updateScreens(new.screens)
@@ -320,7 +334,7 @@ class ArcDeskService : Service() {
     }
 
     /** Recenters the scene where the head points (live tracking only). */
-    fun recenter() { bridge?.recenter() }
+    fun recenter() { (bridge ?: usb)?.recenter() }
 
     /** The head's yaw in degrees, positive to the right, as last drawn (for the panel's map). */
     val headYaw: Double get() = (drawing as? ScreensDrawer)?.lastView?.let { -deg(it.yawPitchRoll().first) } ?: 0.0
@@ -460,7 +474,13 @@ class ArcDeskService : Service() {
                 steer == null -> {
                     val hud = parseHud(hudSpec)
                     val clock: () -> Double = if (still) ({ 0.0 }) else elapsed
-                    ScreensDrawer(config, kind, still, view = { Quat.IDENTITY }, clock = clock, hud = { hud }, external = external, focus = focus)
+                    // the glasses' own sensor steers once it has sent motion frames (it may start or restart later)
+                    val glasses = { usb?.takeIf { it.tracker.everStreamed } }
+                    ScreensDrawer(
+                        config, kind, still, view = { glasses()?.view() ?: Quat.IDENTITY }, clock = clock,
+                        hud = { glasses()?.let { g -> Hud(following = g.following, trackerLost = !g.tracker.connected) } ?: hud },
+                        external = external, focus = focus,
+                    )
                 }
                 steer.held -> {
                     // the desktop's render-replay frame at that step: marker and follow indicator included
@@ -492,6 +512,45 @@ class ArcDeskService : Service() {
         }
     }
 
+    /**
+     * Reads the glasses' motion sensor over USB while the config's tracker is `auto`, `usb`,
+     * `rayneo` or `xreal` (restarting it when the tracker, axes or worn threshold change). The scene
+     * follows it once motion frames have come in; until then nothing changes, so a phone without
+     * the glasses on its USB draws as before. Buttons act as the config's `buttons` say.
+     */
+    private fun startUsb() {
+        val spec = "${config.tracker}|${config.imuAxes}|${config.wornThreshold}"
+        if (spec == usbSpec) return
+        usb?.stop()
+        usb = null
+        usbSpec = spec
+        if (config.tracker !in setOf("auto", "usb", "rayneo", "xreal")) return
+        val protocols = when (config.tracker) {
+            "rayneo" -> listOf(RayNeoUsb(config.wornThreshold))
+            "xreal" -> listOf(XrealUsb())
+            else -> listOf(RayNeoUsb(config.wornThreshold), XrealUsb())
+        }
+        val axes = config.imuAxes.takeIf { it.isNotBlank() }?.let { runCatching { AxisMap.parse(it) }.getOrNull() } ?: AxisMap.IDENTITY
+        val bus = usbBus ?: AndroidUsbBus(this).also { usbBus = it }
+        val clock = object : UsbClock {
+            override fun nanos() = SystemClock.elapsedRealtimeNanos()
+            override fun sleep(ms: Long) = Thread.sleep(ms)
+        }
+        usb = LiveSteering(UsbGlassesTracker(bus, protocols, clock, axes), config.poseSettings(), SystemClock::elapsedRealtimeNanos,
+            onEvent = { e -> main.post { onGlassesEvent(e) } }).also { it.start() }
+    }
+
+    /** A button on the glasses: recenter or change mode, as the config's `buttons` map says (desktop names). */
+    private fun onGlassesEvent(e: TrackerOutput.Event) {
+        when (config.buttons[e.name]) {
+            "recenter" -> recenter()
+            "mode" -> {
+                val modes = Panel.MODES
+                applyConfig(currentConfig.copy(mode = modes[(modes.indexOf(config.mode) + 1) % modes.size]))
+            }
+        }
+    }
+
     /** Connects to the bridge [spec] names (stopping any other); empty stops it. */
     private fun startBridge(spec: String) {
         bridge?.stop()
@@ -501,7 +560,7 @@ class ArcDeskService : Service() {
         if (spec.isEmpty()) return
         try {
             val (host, port) = BridgeTracker.parseAddress(spec)
-            bridge = BridgeSteering(host, port, config.poseSettings(), SystemClock::elapsedRealtimeNanos).also { it.start() }
+            bridge = bridgeSteering(host, port, config.poseSettings(), SystemClock::elapsedRealtimeNanos).also { it.start() }
             bridgeNote = "$host:$port"
         } catch (e: NumberFormatException) {
             bridgeNote = "bad address ($spec)"
@@ -578,6 +637,10 @@ class ArcDeskService : Service() {
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onDestroy() {
+        usb?.stop()
+        usb = null
+        usbBus?.close()
+        usbBus = null
         main.removeCallbacks(discoveryCheck)
         discovery?.close()
         discovery = null
@@ -661,6 +724,10 @@ class ArcDeskService : Service() {
                 "screen=$i name=${sc.name.replace(' ', '_')} source=${sc.source} px=${sc.widthPx}x${sc.heightPx} enabled=${sc.enabled} " +
                     Panel.SCREEN.joinToString(" ") { "${it.key}=${Panel.get(sc, it.key)}" },
             )
+        }
+        usb?.tracker?.let { t ->               // the glasses' sensor on USB, shown or not (5.12)
+            appendLine(t.statusLine())
+            for ((f, note) in t.failures) appendLine("usbFailure=${f.name} usbNote=${note.replace(' ', '_')}")
         }
         for (d in AndroidDisplays.all(displays)) {
             append("display ${d.id} \"${d.name}\"")

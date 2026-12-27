@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Glasses whose motion sensor ArcDesk reads over USB (execution plan 5.12, index R§5): when one is
+     plugged in, Android offers to open ArcDesk, and "always" grants the USB permission with it. -->
+<resources>
+    <!-- RayNeo (TCL) Air series, VID 0x1BBB -->
+    <usb-device vendor-id="7099" />
+    <!-- XREAL Air series, VID 0x3318 (experimental, as on the desktop) -->
+    <usb-device vendor-id="13080" />
+</resources>

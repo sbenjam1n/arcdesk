@@ -315,8 +315,16 @@ def main() -> int:
     result["structural"] = structural
 
     # ---- saved: a restart has every edit
+    # the last edit rebuilt the screens, and the new presentation fades in: wait until the picture holds
     final, final_pic = panel(), shot()
-    cv.write_png(out / "glasses.png", cr.screenshot(cr.status(), (1920, 1080)))
+    end = time.time() + 10
+    while time.time() < end:
+        time.sleep(0.3)
+        again = shot()
+        if differs(final_pic, again) < 0.05:
+            break
+        final_pic = again
+    cv.write_png(out / "glasses.png", final_pic.astype(np.uint8))
     cr.shell(f"am start -S -W -n {PKG}/.MainActivity --ez start true --ez still true --es tab panel")
     restarted = wait_for("the restarted app", lambda p: p["status"].get("presentation") == "shown" and int(p["status"].get("frames", "0")) > 10, 30)
     same = restarted["screens"] == final["screens"] and restarted["settings"] == final["settings"]
