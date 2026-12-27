@@ -2,15 +2,15 @@
 
 This directory holds the Android version of ArcDesk:
 
-- [Implementation index](../Plans/arcdesk-android-implementation-v1.15.md): the design.
-- [Execution plan](../Plans/arcdesk-android-execution-plan-v1.23.md): the tasks and their status.
+- [Implementation index](../Plans/arcdesk-android-implementation-v1.16.md): the design.
+- [Execution plan](../Plans/arcdesk-android-execution-plan-v1.24.md): the tasks and their status.
 
 ## Layout
 
 | Module | What | Status |
 |---|---|---|
-| `core` | Kotlin Multiplatform core with a JVM and an Android target. Contains the glasses protocols (RayNeo, XREAL), head-tracking fusion and pose, the [ADIM sample format](../docs/adim-format.md), config (the same JSON as desktop ArcDesk), screen geometry, the built-in test pattern (byte for byte the desktop one), replaying a recording through fusion and pose on its own clock (as desktop `render-replay` does), the client for desktop ArcDesk's IMU bridge, multi-source fusion, the VNC (RFB) client in `dev.arcdesk.core.vnc`, the SSH service in `dev.arcdesk.core.ssh` (sshj with BouncyCastle: one connection per host with reconnects, host-key checks, key generation and import, shells and VNC tunnels), and the terminal in `dev.arcdesk.core.term` (an xterm-compatible emulator checked against recordings of vim, htop, tmux and vttest, and its text layout for the glasses: font sizing from the screen's angular size, see-through themes and a glyph atlas). The JVM and Android targets share the TLS, socket, zlib and SSH code (`javaMain`). Android decodes Tight JPEG with BitmapFactory. | Both targets build; 209 JVM tests, 137 Android host tests (Robolectric), 15 fuzz targets |
-| `app` | the Android app (minSdk 29) | A foreground service that finds the glasses' display and draws on it through a `Presentation`, with its own GLES 3 render thread. The renderer is a port of the desktop's: curved screens, footprint-adaptive supersampling and sharpening, the stereo side-by-side path and the HUD. Screens show sources of two kinds. CPU pixels (VNC and the terminal, later) upload only their changed rectangles, through a ring of pixel buffer objects, within a per-frame time budget, so heavy changes delay a screen's content, never a frame. Frames arriving in a `Surface` (video, phone mirroring) are drawn as external textures without copying. For now every screen of the config (`files/config.json`, the desktop format) shows a synthetic source; real ones come next. Until the glasses' tracking is wired in, the view can be steered by a recording in `files/` (played in real time, or held at one moment) or live by desktop ArcDesk's `arcdesk imu-bridge`. An Activity starts and stops it and shows the service's status. 33 unit tests (Robolectric for the service). |
+| `core` | Kotlin Multiplatform core with a JVM and an Android target. Contains the glasses protocols (RayNeo, XREAL), head-tracking fusion and pose, the [ADIM sample format](../docs/adim-format.md), config (the same JSON as desktop ArcDesk), screen geometry, the built-in test pattern (byte for byte the desktop one), replaying a recording through fusion and pose on its own clock (as desktop `render-replay` does), the client for desktop ArcDesk's IMU bridge, multi-source fusion, the VNC (RFB) client in `dev.arcdesk.core.vnc` (with `VncSession`, which keeps a host connected, asks a server for more monitors when the config wants them, and holds back each update request until the screens have uploaded the last one), the SSH service in `dev.arcdesk.core.ssh` (sshj with BouncyCastle: one connection per host with reconnects, host-key checks, key generation and import, shells and VNC tunnels), and the terminal in `dev.arcdesk.core.term` (an xterm-compatible emulator checked against recordings of vim, htop, tmux and vttest, and its text layout for the glasses: font sizing from the screen's angular size, see-through themes and a glyph atlas). The JVM and Android targets share the TLS, socket, zlib and SSH code (`javaMain`). Android decodes Tight JPEG with BitmapFactory. | Both targets build; 213 JVM tests, 141 Android host tests (Robolectric), 15 fuzz targets |
+| `app` | the Android app (minSdk 29) | A foreground service that finds the glasses' display and draws on it through a `Presentation`, with its own GLES 3 render thread. The renderer is a port of the desktop's: curved screens, footprint-adaptive supersampling and sharpening, the stereo side-by-side path and the HUD. Screens show sources of two kinds. CPU pixels (VNC and the terminal, later) upload only their changed rectangles, through a ring of pixel buffer objects, within a per-frame time budget, so heavy changes delay a screen's content, never a frame. Frames arriving in a `Surface` (video, phone mirroring) are drawn as external textures without copying. Screens of the config (`files/config.json`, the desktop format) whose source is `vnc:<host>#<monitor>` show that monitor of a VNC host, each monitor in its own texture, with the remote cursor's shape drawn locally where the pointer is. Other screens show a synthetic source for now. Passwords come with Keystore storage, so for now only hosts without one connect. Until the glasses' tracking is wired in, the view can be steered by a recording in `files/` (played in real time, or held at one moment) or live by desktop ArcDesk's `arcdesk imu-bridge`. An Activity starts and stops it and shows the service's status. 34 unit tests (Robolectric for the service). |
 | `testinfra` | Docker VNC and SSH servers for the protocol tests | [`vnc/`](testinfra/vnc/README.md): TigerVNC Xvnc, x11vnc (whole screen and `-clip`), x0vncserver, wayvnc on headless Sway; [`ssh/`](testinfra/ssh): OpenSSH with the VNC desktop behind it on localhost only (`run-ssh-tests.sh`); [`term/`](testinfra/term/README.md): recordings of real programs in tmux for the terminal emulator; [`fuzz/`](testinfra/fuzz/run-fuzz.sh): long Jazzer runs |
 | `spikes` | Throwaway comparisons that settle a decision, kept so they can be rerun | [`ssh/`](spikes/ssh/README.md): sshj against Apache MINA SSHD (D4: sshj with BouncyCastle) |
 
@@ -69,6 +69,12 @@ Desktop ArcDesk's IMU bridge steers the app live. The check starts `arcdesk imu-
 ANDROID_SERIAL=emulator-5554 .venv/bin/python android/testinfra/device/check-bridge.py --out /tmp/c4   # from the repo root
 ```
 
+A three-monitor VNC desktop floats in the emulator. The check starts TigerVNC's Xvnc in Docker with one monitor. The app is given the triple preset with `vnc:xvnc#0`, `#1` and `#2`, so it asks the server for three 1920×1080 monitors, and the server makes them. Each screen's texture, read back from the GPU, must equal the server's pixels for that monitor: a CRC against `vncShot`'s. The server's cursor shape must be drawn locally where the app points. Under a slideshow that changes a photo-like image every 300 ms, the renderer spends about 0.1 ms a frame on VNC uploads, and everything has caught up 0.11 s after the slideshow stops:
+
+```sh
+ANDROID_SERIAL=emulator-5554 .venv/bin/python android/testinfra/device/check-vnc.py --out /tmp/c56   # from the repo root; needs Docker
+```
+
 The frame rate is measured with each synthetic source on three screens. Random rectangles all over every screen must keep at least 95% of the frame rate of a still picture. On the emulator, three screens of random rectangles hold 60.0 fps while uploading 263 MB/s:
 
 ```sh
@@ -84,7 +90,7 @@ android/testinfra/fuzz/run-fuzz.sh                # 4 targets at a time: decoder
 To save a remote desktop as one PNG per remote screen:
 
 ```sh
-VNC_PASSWORD=... ./gradlew :core:vncShot -Pargs="HOST PORT OUTDIR [--layout 3x1920x1080]"
+VNC_PASSWORD=... ./gradlew :core:vncShot -Pargs="HOST PORT OUTDIR [--layout 3x1920x1080] [--pointer X,Y]"
 ```
 
 ## Shared test data

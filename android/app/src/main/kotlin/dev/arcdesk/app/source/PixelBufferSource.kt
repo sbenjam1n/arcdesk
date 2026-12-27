@@ -2,13 +2,16 @@ package dev.arcdesk.app.source
 
 import android.opengl.GLES30
 import dev.arcdesk.core.vnc.Rect
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
+import kotlin.concurrent.withLock
 
 /**
  * CPU pixels shown on a screen (execution plan 5.3): ARGB ints, as the VNC framebuffer keeps them,
  * with the rectangles that changed since the last frame. A producer writes from its own thread
  * inside [edit]; on the GL thread, [update] uploads just the changes through a [PixelUploader].
  */
-class PixelBufferSource(override val label: String) : ScreenSource {
+class PixelBufferSource(override val label: String, override val cursor: CursorOverlay? = null) : ScreenSource {
     /** What a producer can touch inside [edit]. */
     inner class Editor {
         val pixels: IntArray get() = this@PixelBufferSource.pixels
@@ -42,7 +45,8 @@ class PixelBufferSource(override val label: String) : ScreenSource {
         }
     }
 
-    private val lock = Any()
+    private val lock = ReentrantLock()
+    private val caughtUp = lock.newCondition()
     private val editor = Editor()
     private var pixels = IntArray(0)
     @Volatile private var w = 0
@@ -64,11 +68,40 @@ class PixelBufferSource(override val label: String) : ScreenSource {
     override val settled get() = finished && uploadedAll
 
     /** Runs [block] with the pixels locked; any thread. */
-    fun <T> edit(block: Editor.() -> T): T = synchronized(lock) {
+    fun <T> edit(block: Editor.() -> T): T = lock.withLock {
         stats.produced++
         val r = editor.block()
         uploadedAll = dirty.isEmpty() && uploader.texture != 0
         r
+    }
+
+    /**
+     * Waits until every change made so far is in the texture, or [timeoutMs] passes; false on
+     * timeout. A producer calls this before making more, so it runs no faster than the uploads.
+     */
+    fun awaitUploaded(timeoutMs: Long): Boolean = lock.withLock {
+        val end = System.nanoTime() + timeoutMs * 1_000_000
+        while (dirty.isNotEmpty() && !closed) {
+            val left = (end - System.nanoTime()) / 1_000_000
+            if (left <= 0) return false
+            caughtUp.await(left, TimeUnit.MILLISECONDS)
+        }
+        true
+    }
+
+    override fun cpuDigest(): String = lock.withLock {
+        val crc = java.util.zip.CRC32()
+        val row = ByteArray(w * 3)
+        for (y in 0 until h) {
+            for (x in 0 until w) {
+                val p = pixels[y * w + x]
+                row[x * 3] = (p shr 16).toByte()
+                row[x * 3 + 1] = (p shr 8).toByte()
+                row[x * 3 + 2] = p.toByte()
+            }
+            crc.update(row)
+        }
+        "%08x".format(crc.value)
     }
 
     /** Called once by [close]: stop the producer here. */
@@ -79,8 +112,9 @@ class PixelBufferSource(override val label: String) : ScreenSource {
     override fun attach() {}
 
     override fun update(budget: UploadBudget) {
+        cursor?.update()
         val t0 = System.nanoTime()
-        synchronized(lock) {
+        lock.withLock {
             val t1 = System.nanoTime()
             if (w == 0 || dirty.isEmpty()) return
             val planned = if (uploader.ensure(w, h)) listOf(Rect(0, 0, w, h)) else UploadPlan.plan(dirty, w, h)
@@ -97,12 +131,14 @@ class PixelBufferSource(override val label: String) : ScreenSource {
             if (later.isNotEmpty()) stats.deferred++
             stats.waitNanos += t1 - t0
             stats.updateNanos += t2 - t0
+            if (later.isEmpty()) caughtUp.signalAll()
         }
     }
 
     override fun detach() {
         uploader.release()
-        synchronized(lock) {
+        cursor?.release()
+        lock.withLock {
             if (w > 0) editor.markAllDirty()
             uploadedAll = false
         }      // a new GL context needs everything again
@@ -111,6 +147,7 @@ class PixelBufferSource(override val label: String) : ScreenSource {
     override fun close() {
         if (closed) return
         closed = true
+        lock.withLock { caughtUp.signalAll() }
         onClose?.invoke()
     }
 

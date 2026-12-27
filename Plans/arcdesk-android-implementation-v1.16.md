@@ -1,9 +1,9 @@
 # ArcDesk for Android: Implementation Index
 
-Index Version: 1.15
+Index Version: 1.16
 Created: 2026-12-14
 Updated: 2026-12-27
-Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). The filter can take a slow steady turn for gyro bias (section 5).
+Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). The filter can take a slow steady turn for gyro bias (section 5). **[v1.16]** VNC screens are built (execution plan 5.6): each remote monitor in its own texture (section 8.4), and TigerVNC's cursor rules recorded (section 8.7).
 Scope: an Android app that turns display glasses connected to a phone into a workspace of floating, head-anchored screens. Remote desktops over VNC are a first-class screen source.
 
 ---
@@ -355,7 +355,7 @@ Encoding numbers follow the rfbproto community spec. [VERIFY each number during 
 Each remote monitor should become its own floating screen, placed to match the remote arrangement by default.
 
 - **Mode A: one connection, many screens.**
-  - The server's ExtendedDesktopSize screen list (up to 255 screens inside one framebuffer) is split into crops of one shared texture, one floating screen per crop.
+  - The server's ExtendedDesktopSize screen list (up to 255 screens inside one framebuffer) is split into ~~crops of one shared texture~~ **[v1.16]** one texture per monitor, one floating screen per ~~crop~~ monitor. Separate textures mean nothing bleeds across a monitor's edge when a screen is filtered, and no texture has to be as wide as the whole remote desk. Each update's changed rectangles are copied into the monitors they touch (execution plan 5.6).
   - TigerVNC 1.3.0 and later supports this.
 - **Mode B: one connection per display.**
   - macOS Screen Sharing serves each display on its own port: 5900 for the primary, then 5901, 5902 and so on.
@@ -364,6 +364,7 @@ Each remote monitor should become its own floating screen, placed to match the r
 - **Mode C: client-requested layout.**
   - ArcDesk asks the server for a layout with SetDesktopSize. For example, the `triple` preset requests three 1920×1080 screens.
   - This works where the server accepts it, as TigerVNC Xvnc does: `AcceptSetDesktopSize` is on by default.
+  - **[v1.16]** Built: when the config's screens name more monitors of a host than the server has, the app asks once per connection for that many side by side, each the size of the screen that shows it. It never asks for fewer. Checked with Xvnc in the emulator: one monitor became three of 1920×1080.
   - Gives "virtual monitors on demand" on a headless Linux box.
 - **Mode D: layout published by `arcdesk host`** (section 10).
 - **Placement:** the remote layout seeds yaw and pitch. A monitor on the left of the remote desk appears to your left. The user can then rearrange freely, and per-host placements are remembered.
@@ -388,6 +389,11 @@ Each remote monitor should become its own floating screen, placed to match the r
 
 - With the Cursor pseudo-encoding, the remote cursor shape is drawn locally in 3D. Pointer motion then feels instant, even when remote frames lag.
 - If the server can't send cursor shapes, fall back to its rendered cursor, plus a local hint dot.
+- **[v1.16]** TigerVNC's rules, found while building 5.6:
+  - It draws the cursor into the pixels it sends a client whenever the cursor isn't where that client last pointed, and that client hasn't pointed for a second or more.
+  - It stops only when a later change sends that region again, so on a still desktop a stale cursor stays.
+  - It hands a client the cursor shape only when the cursor really moves to where that client points.
+  - So the client moves one pixel to the side and then exactly to its position. It sends the pointer again after a layout change, and never sends from Android's main thread.
 
 ### 8.8 Input
 
@@ -1093,6 +1099,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-27 | 1.16 | Section 8.4: mode A as one texture per monitor; mode C built. Section 8.7: TigerVNC's cursor rules. |
 | 2026-12-27 | 1.15 | Section 27.4: bridge client built; use `10.0.2.2` in the emulator (`adb reverse` adds about 44 ms). Section 5: the filter can take a slow steady turn for gyro bias (execution plan 1.12). |
 | 2026-12-27 | 1.14 | Sections 24.2, 27.4, 20: replay steering built and matched against desktop `render-replay` (execution plan 5.4, rung C-3); S9's replay half done. Correction: the XP8 (Android 10) has no Wireless debugging, so adb over Wi-Fi uses `adb tcpip`. |
 | 2026-12-27 | 1.13 | Sections 4, 6, 8.6, 19: source framework built (execution plan 5.3): packed PBO-ring uploads, grid merging, per-frame upload budget, external textures; VNC backpressure note; first frame-rate measurement under upload load. |

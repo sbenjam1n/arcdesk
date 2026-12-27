@@ -20,6 +20,9 @@ case "${1:-start}" in
     echo $! > /tmp/slideshow.pid ;;
   stop)
     if [[ -f /tmp/slideshow.pid ]]; then kill "$(cat /tmp/slideshow.pid)" 2>/dev/null || true; rm -f /tmp/slideshow.pid; fi
-    pkill -f "xwud -noclick -in /tmp/slide" || true ;;
+    # the image has no pkill
+    for p in /proc/[0-9]*; do
+      [[ "$(tr '\0' ' ' < "$p/cmdline" 2>/dev/null)" == "xwud -noclick -in /tmp/slide"* ]] && kill "${p#/proc/}" 2>/dev/null
+    done; true ;;
   *) echo "usage: slideshow start|stop" >&2; exit 2 ;;
 esac

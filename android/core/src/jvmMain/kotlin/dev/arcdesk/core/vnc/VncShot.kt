@@ -1,7 +1,11 @@
 // Headless demo tool (execution plan 3.13): connect to a VNC server, optionally request a monitor
 // layout, and write one PNG per remote screen plus a summary.
 //
-//   ./gradlew :core:vncShot -Pargs="127.0.0.1 5901 out/ [--layout 3x1920x1080] [--seconds 3] [--encodings hextile,raw]"
+//   ./gradlew :core:vncShot -Pargs="127.0.0.1 5901 out/ [--layout 3x1920x1080] [--seconds 3] [--encodings hextile,raw] [--pointer X,Y]"
+//   --pointer: point there first, exactly where the cursor already is (another client put it there).
+//   TigerVNC draws the cursor into the pixels it sends a client that hasn't pointed where the cursor
+//   is; a client that has gets the shape to draw itself. No nudge (placePointer): moving the cursor
+//   would make the server draw it for the other client, and only clean that up with a later change.
 //   (the password, if any, comes from the VNC_PASSWORD environment variable)
 package dev.arcdesk.core.vnc
 
@@ -19,6 +23,7 @@ fun main(args: Array<String>) {
     val opts = args.drop(3).chunked(2).associate { it[0] to it.getOrElse(1) { "" } }
     val layout = opts["--layout"]?.split("x")?.map { it.toInt() }
     val seconds = opts["--seconds"]?.toDouble() ?: 2.0
+    val pointer = opts["--pointer"]?.split(",")?.map { it.trim().toInt() }
     val byName = mapOf("raw" to Encoding.RAW, "copyrect" to Encoding.COPY_RECT, "hextile" to Encoding.HEXTILE,
                        "zlib" to Encoding.ZLIB, "trle" to Encoding.TRLE, "zrle" to Encoding.ZRLE)
     val encodings = opts["--encodings"]?.split(",")?.map { byName[it.lowercase()] ?: error("unknown encoding $it") }
@@ -31,9 +36,16 @@ fun main(args: Array<String>) {
     c.handshake()
     println("connected: ${c.serverVersion}, security ${c.securityType}, \"${c.desktopName}\", ${c.fb.width}x${c.fb.height}")
     println("server pixel format: ${c.serverPixelFormat}")
+    pointer?.let { (x, y) -> c.pointer(x, y, 0) }
     c.requestUpdate(incremental = false)
     var layoutSent = false
     val deadline = t0 + (seconds * 1e9).toLong()
+    // a still desktop sends nothing after the first update, and the read below would wait forever:
+    // at the deadline, ask for a full update, which every server answers
+    Thread {
+        Thread.sleep(maxOf(0L, (deadline - System.nanoTime()) / 1_000_000))
+        runCatching { c.requestUpdate(incremental = false) }
+    }.apply { isDaemon = true; start() }
     var firstFrameMs = -1.0
     while (System.nanoTime() < deadline) {
         when (val ev = c.readMessage()) {
@@ -56,7 +68,17 @@ fun main(args: Array<String>) {
         for (y in 0 until s.h) img.setRGB(0, y, s.w, 1, c.fb.pixels, (s.y + y) * c.fb.width + s.x, c.fb.width)
         val f = File(outDir, "screen$i.png")
         ImageIO.write(img, "png", f)
-        println("wrote $f (${s.w}x${s.h} at ${s.x},${s.y})")
+        // CRC-32 over red, green and blue, row by row: the app's texture digest (execution plan 5.6)
+        val crc = java.util.zip.CRC32()
+        val row = ByteArray(s.w * 3)
+        for (y in 0 until s.h) {
+            for (x in 0 until s.w) {
+                val p = c.fb.pixels[(s.y + y) * c.fb.width + s.x + x]
+                row[x * 3] = (p shr 16).toByte(); row[x * 3 + 1] = (p shr 8).toByte(); row[x * 3 + 2] = p.toByte()
+            }
+            crc.update(row)
+        }
+        println("wrote $f (${s.w}x${s.h} at ${s.x},${s.y}) crc=${"%08x".format(crc.value)}")
     }
     println("first frame after ${"%.1f".format(firstFrameMs)} ms; updates ${c.updates}; bytes ${c.bytesReceived}")
     println("encodings seen: " + c.encodingsSeen.entries.joinToString { "${Encoding.name(it.key)}=${it.value}" })

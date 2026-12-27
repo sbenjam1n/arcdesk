@@ -10,6 +10,9 @@ import dev.arcdesk.core.Quat
 import dev.arcdesk.core.ScreenConfig
 import dev.arcdesk.core.fovFromDiagonal
 import dev.arcdesk.core.rad
+import java.nio.ByteBuffer
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.zip.CRC32
 import kotlin.math.round
 
 /** The overlay state (desktop `_draw_hud`). */
@@ -74,6 +77,10 @@ class SceneRenderer(var config: Config) {
     /** How long each frame may spend uploading content; sources take turns going first. */
     val budget = UploadBudget()
     private var firstSource = 0
+    private val digestWanted = AtomicBoolean(false)
+
+    /** Reads every 2D texture back after the next frame's uploads, into [dev.arcdesk.app.source.SourceStats.digest]. */
+    fun requestDigest() = digestWanted.set(true)
 
     fun init() {
         textureProg = ScreenProgram(external = false)
@@ -116,6 +123,12 @@ class SceneRenderer(var config: Config) {
             }
         }
         if (screens.isNotEmpty()) firstSource = (firstSource + 1) % screens.size
+        if (digestWanted.getAndSet(false)) {
+            for (sv in screens) if (!sv.source.external && sv.source.texture != 0) {
+                sv.source.stats.cpuDigest = sv.source.cpuDigest()
+                sv.source.stats.digest = digest(sv.source)
+            }
+        }
         if (!hidden) {
             val v = view.conj().toMat4()
             if (config.stereo && width >= 2.5 * height) {      // glasses in 3840×1080 side-by-side mode
@@ -152,10 +165,54 @@ class SceneRenderer(var config: Config) {
             GLES30.glUniform1f(u["u_opacity"], sv.cfg.opacity.toFloat())
             GLES30.glUniform1f(u["u_bright"], 1f)
             GLES30.glUniform1i(u["u_swap_rb"], if (src.swapRb) 1 else 0)
-            GLES30.glUniform1i(u["u_has_cursor"], 0)      // the local cursor comes with VNC (5.6)
+            val cur = src.cursor
+            val cr = cur?.rect
+            val withCursor = cur != null && cur.texture != 0 && cr != null
+            if (withCursor) {
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, cur!!.texture)
+                GLES30.glUniform4f(u["u_cursor_rect"], cr!![0], cr[1], cr[2], cr[3])
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            }
+            GLES30.glUniform1i(u["u_has_cursor"], if (withCursor) 1 else 0)
             sv.mesh?.draw()
             GLES30.glBindTexture(src.target, 0)
+            if (withCursor) {
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE2)
+                GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, 0)
+                GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
+            }
         }
+    }
+
+    /** CRC-32 over the texture's red, green and blue bytes, row by row from the top (as uploaded). */
+    private fun digest(src: ScreenSource): String {
+        val w = src.width
+        val h = src.height
+        val fbo = IntArray(1)
+        GLES30.glGenFramebuffers(1, fbo, 0)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, fbo[0])
+        GLES30.glFramebufferTexture2D(GLES30.GL_FRAMEBUFFER, GLES30.GL_COLOR_ATTACHMENT0, GLES30.GL_TEXTURE_2D, src.texture, 0)
+        val buf = ByteBuffer.allocateDirect(w * h * 4)
+        GLES30.glPixelStorei(GLES30.GL_PACK_ALIGNMENT, 4)
+        GLES30.glReadPixels(0, 0, w, h, GLES30.GL_RGBA, GLES30.GL_UNSIGNED_BYTE, buf)
+        GLES30.glBindFramebuffer(GLES30.GL_FRAMEBUFFER, 0)
+        GLES30.glDeleteFramebuffers(1, fbo, 0)
+        val crc = CRC32()
+        val px = ByteArray(w * 4)
+        val row = ByteArray(w * 3)
+        val (ri, bi) = if (src.swapRb) 2 to 0 else 0 to 2
+        for (y in 0 until h) {
+            buf.position(y * w * 4)
+            buf.get(px)
+            for (x in 0 until w) {
+                row[x * 3] = px[x * 4 + ri]
+                row[x * 3 + 1] = px[x * 4 + 1]
+                row[x * 3 + 2] = px[x * 4 + bi]
+            }
+            crc.update(row)
+        }
+        return "%08x".format(crc.value)
     }
 
     private fun rect(x: Double, y: Double, w: Double, h: Double, r: Float, g: Float, b: Float, a: Float) {

@@ -23,9 +23,10 @@ import dev.arcdesk.app.display.GlassesPresentation
 import dev.arcdesk.app.gl.FrameDrawer
 import dev.arcdesk.app.gl.FrameStats
 import dev.arcdesk.app.gl.Hud
+import dev.arcdesk.app.gl.ScreensDrawer
 import dev.arcdesk.app.gl.SolidColourDrawer
-import dev.arcdesk.app.gl.TestSceneDrawer
 import dev.arcdesk.app.gl.TestSource
+import dev.arcdesk.app.source.VncHub
 import dev.arcdesk.app.tracking.BridgeSteering
 import dev.arcdesk.app.tracking.ReplaySteering
 import dev.arcdesk.core.BridgeTracker
@@ -48,7 +49,10 @@ import java.io.PrintWriter
  * steer the view with instead of the glasses, played in real time, or held at step `replayStep`
  * (an int, 60 steps a second) with the marker at that moment (5.4); `bridge` = `host:port` of a
  * desktop `arcdesk imu-bridge` to steer it live (`on` for 127.0.0.1:7701, through `adb reverse`;
- * 5.5); and `hud` to show the overlay without head tracking, e.g. `lost,following,calibrating=0.5,flash` (tests).
+ * 5.5); `hud` to show the overlay without head tracking, e.g. `lost,following,calibrating=0.5,flash`;
+ * `vncPointer` = `x,y` to put every VNC host's pointer there (framebuffer pixels; until input, 5.8);
+ * and `digest` = true to read every texture back once and show its CRC (tests). Screens whose
+ * source is `vnc:<host>` show that host ([VncHub], 5.6); the others show the synthetic source.
  * Foreground service type `connectedDevice`: the glasses are a USB device, and the screens come
  * over the network. `adb shell dumpsys activity service dev.arcdesk.app/.ArcDeskService` prints
  * [statusText], which the emulator and phone checks read.
@@ -76,7 +80,7 @@ class ArcDeskService : Service() {
         const val TEST_COLOUR = 0xFF2060C0.toInt()
 
         /** Test extras the service takes (see the class comment); others are ignored. */
-        val TEST_EXTRAS = listOf("scene", "still", "hud", "replay", "replayStep", "bridge")
+        val TEST_EXTRAS = listOf("scene", "still", "hud", "replay", "replayStep", "bridge", "vncPointer", "digest")
 
         fun start(context: Context, extras: android.os.Bundle? = null) {
             val i = Intent(context, ArcDeskService::class.java)
@@ -119,6 +123,8 @@ class ArcDeskService : Service() {
     private var bridgeNote = ""
     private var config = Config()
     private var configNote = "defaults"
+    /** The VNC hosts the config's screens show; rebuilt when the config changes. */
+    @Volatile private var vnc: VncHub? = null
     private val started = SystemClock.elapsedRealtimeNanos()
 
     private val listener = object : DisplayManager.DisplayListener {
@@ -164,12 +170,20 @@ class ArcDeskService : Service() {
             dismiss()
         }
         if (bridgeChanged) startBridge(newBridge)
+        if (vnc == null || config != oldConfig) startVnc()
+        intent?.getStringExtra("vncPointer")?.split(',')?.mapNotNull { it.trim().toIntOrNull() }?.takeIf { it.size == 2 }?.let { (x, y) ->
+            vnc?.hosts?.forEach { it.placePointer(x, y) }
+        }
         scene = newScene
         still = newStill
         hudSpec = newHud
         replayStep = newReplayStep
         if (newReplay != replayName || replaySamples == null) loadReplay(newReplay)
         update()
+        if (intent?.getBooleanExtra("digest", false) == true) {
+            drawing?.sources?.forEach { it.stats.digest = null }
+            drawing?.requestDigest()
+        }
         return START_NOT_STICKY
     }
 
@@ -192,29 +206,34 @@ class ArcDeskService : Service() {
     private fun drawer(): FrameDrawer = when (scene) {
         "colour" -> SolidColourDrawer(TEST_COLOUR)
         else -> {
-            val kind = TestSceneDrawer.parseKind(scene) ?: TestSource.PATTERN
+            val kind = ScreensDrawer.parseKind(scene) ?: TestSource.PATTERN
             val live = bridge
             val steer = if (live == null) replaySteering() else null
             steering = steer
             val elapsed = { (SystemClock.elapsedRealtimeNanos() - started) / 1e9 }
+            val hub = vnc
+            val external = { i: Int -> hub?.sourceFor(i) }
             when {
-                live != null -> TestSceneDrawer(
+                live != null -> ScreensDrawer(
                     config, kind, still, view = { live.view() }, clock = if (still) ({ 0.0 }) else elapsed,
-                    hud = { Hud(following = live.following, trackerLost = !live.tracker.connected) },
+                    hud = { Hud(following = live.following, trackerLost = !live.tracker.connected) }, external = external,
                 )
                 steer == null -> {
                     val hud = parseHud(hudSpec)
                     val clock: () -> Double = if (still) ({ 0.0 }) else elapsed
-                    TestSceneDrawer(config, kind, still, view = { Quat.IDENTITY }, clock = clock, hud = { hud })
+                    ScreensDrawer(config, kind, still, view = { Quat.IDENTITY }, clock = clock, hud = { hud }, external = external)
                 }
                 steer.held -> {
                     // the desktop's render-replay frame at that step: marker and follow indicator included
                     val t = steer.seconds
-                    TestSceneDrawer(config, kind, still = true, view = { steer.current }, clock = { t }, hud = { Hud(following = steer.following) })
+                    ScreensDrawer(
+                        config, kind, still = true, view = { steer.current }, clock = { t }, hud = { Hud(following = steer.following) },
+                        external = external,
+                    )
                 }
-                else -> TestSceneDrawer(
+                else -> ScreensDrawer(
                     config, kind, still, view = { steer.view(SystemClock.elapsedRealtimeNanos()) }, clock = elapsed,
-                    hud = { Hud(following = steer.following) },
+                    hud = { Hud(following = steer.following) }, external = external,
                 )
             }
         }
@@ -250,6 +269,12 @@ class ArcDeskService : Service() {
         }
     }
 
+    /** Connects to the VNC hosts the config's screens show (closing the previous ones). */
+    private fun startVnc() {
+        vnc?.close()
+        vnc = VncHub(config).also { it.start() }
+    }
+
     private fun replaySteering(): ReplaySteering? =
         replaySamples?.let { ReplaySteering(it, { config.poseSettings() }, replayStep.takeIf { s -> s >= 0 }) }
 
@@ -258,6 +283,8 @@ class ArcDeskService : Service() {
     override fun onDestroy() {
         bridge?.stop()
         bridge = null
+        vnc?.close()
+        vnc = null
         displays.unregisterDisplayListener(listener)
         dismiss()
         super.onDestroy()
@@ -362,6 +389,23 @@ class ArcDeskService : Service() {
                     )
                 }
             }
+            vnc?.let { hub ->
+                hub.notes.forEach { appendLine("vncNote=${it.replace(' ', '_')}") }
+                for (h in hub.hosts) {
+                    val st = h.session.stats()
+                    val mons = h.monitors.joinToString(",") { m -> m.rect?.let { "${it.w}x${it.h}+${it.x}+${it.y}" } ?: "-" }
+                    appendLine(
+                        "vnc=${h.hostId} address=${h.session.host}:${h.session.port} connected=${st.connected} connects=${st.connects}" +
+                            " fb=${st.width}x${st.height} serverScreens=${st.screens.size} monitors=$mons" +
+                            " layoutRequested=${st.layoutRequested} layoutStatus=${st.layoutStatus ?: "-"}" +
+                            " updates=${st.updates} rects=${st.rects} mb=${"%.1f".format(st.bytes / 1e6)}" +
+                            " waits=${st.waits} waitMs=${"%.0f".format(st.waitMs)} timeouts=${st.timeouts}" +
+                            " decodeMs=${"%.0f".format(st.decodeMs)} copyMs=${"%.0f".format(st.sinkMs)}" +
+                            " cursor=${st.cursor ?: "-"} pointer=${h.session.pointer?.let { "${it.first},${it.second}" } ?: "-"}" +
+                            (st.lastError?.let { " vncError=${it.replace(' ', '_')}" } ?: ""),
+                    )
+                }
+            }
             appendLine("frames=${s.frames} fps=${"%.1f".format(s.fps)} maxIntervalMs=${"%.1f".format(s.maxIntervalMs)} surface=${s.width}x${s.height}")
             appendLine("render=${s.phase} initMs=${s.initMs} firstFrameMs=${s.firstFrameMs}")
             if (s.glRenderer.isNotEmpty()) appendLine("gl=${s.glRenderer}")
@@ -376,7 +420,8 @@ class ArcDeskService : Service() {
                     appendLine(
                         "source ${src.label} ${if (src.external) "external" else "pixels"} ${src.width}x${src.height}" +
                             " produced=${st.produced} uploads=${st.uploads} rects=${st.rects} mb=${"%.1f".format(st.bytes / 1e6)}" +
-                            " updateMs=${st.updateNanos / 1_000_000} waitMs=${st.waitNanos / 1_000_000} deferred=${st.deferred}",
+                            " updateMs=${st.updateNanos / 1_000_000} waitMs=${st.waitNanos / 1_000_000} deferred=${st.deferred}" +
+                            " settled=${src.settled}" + (st.digest?.let { " digest=$it" } ?: "") + (st.cpuDigest?.let { " cpuDigest=$it" } ?: ""),
                     )
                 }
             }

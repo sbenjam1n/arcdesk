@@ -18,6 +18,8 @@ interface FrameDrawer {
     val sources: List<ScreenSource> get() = emptyList()
     /** The upload budget, for the status screen; null when nothing is uploaded. */
     val budget: UploadBudget? get() = null
+    /** Read every texture back on the next frame and put its CRC in the source's stats (tests). Any thread. */
+    fun requestDigest() {}
 }
 
 /** A solid colour (execution plan 5.1's check that the Presentation path draws at all). */
@@ -46,22 +48,27 @@ enum class TestSource {
 }
 
 /**
- * The config's screens, each showing a synthetic source labelled with the screen's name (as desktop
+ * The config's screens. A screen whose source [external] supplies (VNC, 5.6) shows that; every
+ * other screen shows a synthetic source of [kind] labelled with the screen's name (as desktop
  * `render-replay` sets them up). [view] gives the head orientation each frame and [clock] the
  * seconds for the pattern's marker and the HUD; [still] keeps the pattern at t = 0, which the render
- * comparison with the desktop needs. The drawer owns its sources: [release] stops them.
+ * comparison with the desktop needs. The drawer owns the synthetic sources: [release] stops them.
  */
-class TestSceneDrawer(
+class ScreensDrawer(
     private val config: Config,
     private val kind: TestSource,
     private val still: Boolean,
     private val view: () -> Quat,
     private val clock: () -> Double,
     private val hud: () -> Hud = { Hud() },
+    private val external: (Int) -> ScreenSource? = { null },
 ) : FrameDrawer {
     private val scene = SceneRenderer(config)
+    private val owned = mutableListOf<ScreenSource>()
     override val budget: UploadBudget get() = scene.budget
-    override val sources: List<ScreenSource> = config.screens.map { sc -> source(sc.name, sc.widthPx, sc.heightPx) }
+    override val sources: List<ScreenSource> = config.screens.mapIndexed { i, sc ->
+        external(i) ?: source(sc.name, sc.widthPx, sc.heightPx).also { owned += it }
+    }
 
     private fun source(label: String, w: Int, h: Int): ScreenSource = when (kind) {
         TestSource.SURFACE -> SurfaceTextureSource(label, w, h, TestProducers.CanvasPattern(label, still, clock))
@@ -81,9 +88,11 @@ class TestSceneDrawer(
 
     override fun draw(width: Int, height: Int) = scene.draw(width, height, view(), hud(), clock())
 
+    override fun requestDigest() = scene.requestDigest()
+
     override fun release() {
         scene.release()
-        sources.forEach { it.close() }
+        owned.forEach { it.close() }
     }
 
     companion object {

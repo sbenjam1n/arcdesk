@@ -15,6 +15,13 @@ class SourceStats {
     @Volatile var waitNanos = 0L; internal set
     /** Frames in which some of the changes had to wait for a later frame ([UploadBudget]). */
     @Volatile var deferred = 0L; internal set
+    /**
+     * CRC-32 of the texture as read back from the GPU, over each pixel's red, green and blue bytes
+     * row by row (tests compare it with the server's pixels); null until [SceneRenderer] is asked.
+     */
+    @Volatile var digest: String? = null; internal set
+    /** The same CRC over the CPU pixels a [PixelBufferSource] uploads from, taken at the same time. */
+    @Volatile var cpuDigest: String? = null; internal set
 }
 
 /**
@@ -46,6 +53,8 @@ interface ScreenSource {
      * test source). Tests wait for this before comparing frames; live sources never settle.
      */
     val settled: Boolean
+    /** A cursor drawn over the content (VNC's local cursor); null for none. */
+    val cursor: CursorOverlay? get() = null
     val aspect: Double get() = if (height > 0) width.toDouble() / height else 16.0 / 9.0
     val external: Boolean get() = target != GLES30.GL_TEXTURE_2D
 
@@ -56,6 +65,8 @@ interface ScreenSource {
      */
     fun update(budget: UploadBudget)
     fun detach()
+    /** CRC-32 of the CPU pixels, as [SourceStats.digest] (sources without CPU pixels: null). Any thread. */
+    fun cpuDigest(): String? = null
     /** Stops the producer. Any thread; call [detach] on the GL thread as well. */
     fun close()
 
