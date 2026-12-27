@@ -55,4 +55,10 @@
     <string name="host_bad_id">The id may have letters, digits, dots, dashes and underscores only.</string>
     <string name="host_duplicate_id">Another host has that id.</string>
     <string name="host_no_address">The host needs an address.</string>
+    <string name="wake">Wake</string>
+    <string name="add">Add</string>
+    <string name="found_hosts">On this network</string>
+    <string name="looking_for_hosts">Looking for computers that share their screen or take SSH logins…</string>
+    <string name="host_wol">Wake-on-LAN MAC address (optional)</string>
+    <string name="host_bad_mac">That isn\'t a MAC address (like aa:bb:cc:dd:ee:ff).</string>
 </resources>

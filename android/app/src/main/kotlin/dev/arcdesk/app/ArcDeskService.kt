@@ -9,6 +9,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.hardware.display.DisplayManager
+import android.net.nsd.NsdManager
 import android.os.Binder
 import android.os.Handler
 import android.os.IBinder
@@ -48,6 +49,8 @@ import dev.arcdesk.core.ssh.SshKeyInfo
 import dev.arcdesk.core.ssh.SshKeyType
 import dev.arcdesk.core.ssh.SshKeys
 import dev.arcdesk.app.tracking.BridgeSteering
+import dev.arcdesk.app.net.Discovery
+import dev.arcdesk.core.net.WakeOnLan
 import dev.arcdesk.app.tracking.ReplaySteering
 import dev.arcdesk.core.BridgeTracker
 import dev.arcdesk.core.Config
@@ -372,6 +375,63 @@ class ArcDeskService : Service() {
         reconnected()
     }
 
+    // Wake-on-LAN and discovery (execution plan 5.11, index R§8.9)
+
+    private val wolLast = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    private val wolSent = java.util.concurrent.ConcurrentHashMap<String, Int>()
+    @Volatile private var wolNote: String? = null
+
+    /**
+     * Sends [h]'s Wake-on-LAN packet, if it has a MAC address: to the networks' broadcast addresses
+     * and to its own address. A connection calls this before each attempt, so a sleeping computer
+     * is woken by the first and reached by a later one; then it is sent at most every 10 s, as
+     * retries come faster. [now]: send whatever the time (the Hosts tab's Wake button). Never throws;
+     * it does network work, so not on the main thread.
+     */
+    fun wake(h: Host, now: Boolean = false) {
+        if (h.wolMac.isBlank()) return
+        val t = SystemClock.elapsedRealtime()
+        val last = wolLast[h.id]
+        if (!now && last != null && t - last < 10_000) return
+        wolLast[h.id] = t
+        try {
+            val own = runCatching { java.net.InetAddress.getByName(h.address) }.getOrNull()
+            val sent = WakeOnLan.send(h.wolMac, (WakeOnLan.broadcastTargets() + listOfNotNull(own)).distinct())
+            wolSent.merge(h.id, 1, Int::plus)
+            wolNote = if (sent == 0) "${h.id}: nowhere to send" else null
+        } catch (e: Exception) {
+            wolNote = "${h.id}: ${e.javaClass.simpleName}"
+        }
+    }
+
+    /** [wake] off the main thread, for the Hosts tab. */
+    fun wakeNow(h: Host) = Thread({ wake(h, now = true) }, "wol").start()
+
+    private var discovery: Discovery? = null
+    private var discoveryUntil = 0L
+    private val discoveryCheck = object : Runnable {
+        override fun run() {
+            val d = discovery ?: return
+            if (SystemClock.elapsedRealtime() < discoveryUntil) main.postDelayed(this, 1000) else d.stop()
+        }
+    }
+
+    /**
+     * Looks for VNC and SSH servers on the local network (mDNS) for the next few seconds. The
+     * Hosts tab calls this each time it refreshes, so looking stops soon after the tab is left.
+     */
+    fun discover() {
+        discoveryUntil = SystemClock.elapsedRealtime() + 3000
+        val d = discovery ?: Discovery(getSystemService(NsdManager::class.java)).also { discovery = it }
+        if (!d.running) {
+            d.start()
+            main.postDelayed(discoveryCheck, 1000)
+        }
+    }
+
+    /** What [discover] has found and resolved so far. */
+    val discovered: List<Discovery.Found> get() = discovery?.takeIf { it.running }?.services.orEmpty()
+
     /** After the connections are remade, the screens show the new ones. */
     private fun reconnected() {
         startInput()
@@ -451,7 +511,7 @@ class ArcDeskService : Service() {
     /** Connects to the VNC hosts the config's screens show (closing the previous ones). */
     private fun startVnc() {
         vnc?.close()
-        vnc = VncHub(config) { id -> secret(SecretStore.password("vnc", id))?.let { String(it).also { _ -> it.fill('\u0000') } } }
+        vnc = VncHub(config, { id -> secret(SecretStore.password("vnc", id))?.let { String(it).also { _ -> it.fill('\u0000') } } }, ::wake)
             .also { it.start() }
     }
 
@@ -478,7 +538,7 @@ class ArcDeskService : Service() {
             if (has(pw)) SshAuth.Password(h.user) { secret(pw) ?: CharArray(0) }
             else key?.let { k -> sshKeys.auth(h.user, k.id) { secret(SecretStore.passphrase(k.id)) } }
         }
-        term = TermHub(config, auth, knownHosts, prompt).also { it.start() }
+        term = TermHub(config, auth, knownHosts, prompt, ::wake).also { it.start() }
     }
 
     /** Takes in an import file's secrets, if there is one (see [secrets]). */
@@ -518,6 +578,9 @@ class ArcDeskService : Service() {
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onDestroy() {
+        main.removeCallbacks(discoveryCheck)
+        discovery?.close()
+        discovery = null
         bridge?.stop()
         bridge = null
         vnc?.close()
@@ -681,6 +744,12 @@ class ArcDeskService : Service() {
                             " title=${src.title.replace(' ', '_').ifEmpty { "-" }}" + (t.lastError?.let { " termError=${it.replace(' ', '_')}" } ?: ""),
                     )
                 }
+            }
+            for (h in config.hosts) if (h.wolMac.isNotBlank()) appendLine("wol host=${h.id} mac=${h.wolMac} sent=${wolSent[h.id] ?: 0}")
+            wolNote?.let { appendLine("wolError=${it.replace(' ', '_')}") }
+            discovery?.let { d ->
+                appendLine("discovery running=${d.running}" + (d.error?.let { " error=${it.replace(' ', '_')}" } ?: ""))
+                for (f in d.services) appendLine("found type=${f.type} kind=${f.kind} name=${f.name.replace(' ', '_')} address=${f.address ?: "-"} port=${f.port}")
             }
             input?.takeIf { it.hasTargets }?.let { r ->
                 appendLine(

@@ -231,7 +231,12 @@ class PanelView(context: Context, private val service: () -> ArcDeskService?) : 
         isSingleLine = true
         inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         imeOptions = EditorInfo.IME_ACTION_DONE
-        setOnEditorActionListener { v, _, _ -> onDone(v.text.toString()); v.clearFocus(); false }
+        setOnEditorActionListener { v, _, _ ->
+            onDone(v.text.toString())
+            context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(v.windowToken, 0)
+            v.clearFocus()
+            false
+        }
         setOnFocusChangeListener { v, has -> if (!has) (v as EditText).text.toString().takeIf { it != value }?.let(onDone) }
     }
 

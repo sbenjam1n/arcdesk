@@ -149,6 +149,7 @@ data class Config(
         for (h in hosts) {
             if (h.kind !in Host.KINDS) out += "host \"${h.id}\": unknown kind \"${h.kind}\""
             if (h.viaSsh.isNotEmpty() && host(h.viaSsh)?.kind != "ssh") out += "host \"${h.id}\": via_ssh \"${h.viaSsh}\" is not an SSH host"
+            if (h.wolMac.isNotBlank() && !Host.MAC.matches(h.wolMac.trim())) out += "host \"${h.id}\": wol_mac \"${h.wolMac}\" is not a MAC address"
         }
         val all = screens.map { "screen" to it } + workspaces.flatMap { w -> w.screens.map { "workspace \"${w.name}\" screen" to it } }
         for ((where, sc) in all) {
@@ -250,7 +251,11 @@ data class Host(
 ) {
     val effectivePort: Int get() = if (port > 0) port else if (kind == "ssh") 22 else 5900
 
-    companion object { val KINDS = setOf("vnc", "ssh") }
+    companion object {
+        val KINDS = setOf("vnc", "ssh")
+        /** A MAC address as Wake-on-LAN takes it: six hex pairs with ":" or "-" between, or none. */
+        val MAC = Regex("""[0-9A-Fa-f]{2}([:-][0-9A-Fa-f]{2}){5}|[0-9A-Fa-f]{12}""")
+    }
 }
 
 /** A named set of screens (and optionally a mode) that opens together, e.g. "Desk" (R§16). */

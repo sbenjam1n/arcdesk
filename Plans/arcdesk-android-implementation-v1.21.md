@@ -1,9 +1,9 @@
 # ArcDesk for Android: Implementation Index
 
-Index Version: 1.20
+Index Version: 1.21
 Created: 2026-12-14
 Updated: 2026-12-27
-Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). The filter can take a slow steady turn for gyro bias (section 5). **[v1.16]** VNC screens are built (execution plan 5.6): each remote monitor in its own texture (section 8.4), and TigerVNC's cursor rules recorded (section 8.7). **[v1.17]** Terminal screens are built (execution plan 5.7): tmux over SSH renders and scrolls smoothly in the emulator (section 11). **[v1.18]** Input and gaze focus are built (execution plan 5.8): typing reaches the screen you look at in the emulator (section 15). **[v1.19]** Secrets are encrypted with a Keystore key (execution plan 5.10, section 12). **[v1.20]** The phone UI is built (execution plan 5.9): every screen field can be edited live (sections 16 and 17).
+Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). The filter can take a slow steady turn for gyro bias (section 5). **[v1.16]** VNC screens are built (execution plan 5.6): each remote monitor in its own texture (section 8.4), and TigerVNC's cursor rules recorded (section 8.7). **[v1.17]** Terminal screens are built (execution plan 5.7): tmux over SSH renders and scrolls smoothly in the emulator (section 11). **[v1.18]** Input and gaze focus are built (execution plan 5.8): typing reaches the screen you look at in the emulator (section 15). **[v1.19]** Secrets are encrypted with a Keystore key (execution plan 5.10, section 12). **[v1.20]** The phone UI is built (execution plan 5.9): every screen field can be edited live (sections 16 and 17). **[v1.21]** Discovery and Wake-on-LAN are built (execution plan 5.11, section 8.9).
 Scope: an Android app that turns display glasses connected to a phone into a workspace of floating, head-anchored screens. Remote desktops over VNC are a first-class screen source.
 
 ---
@@ -405,7 +405,11 @@ Each remote monitor should become its own floating screen, placed to match the r
 
 - Saved hosts, each with address, port or display set, auth method, transport (direct, SSH tunnel or TLS), quality profile and view-only flag.
 - Discovery of `_rfb._tcp` services with `NsdManager` (mDNS); macOS advertises Screen Sharing this way.
+  - **[v1.21]** Built (execution plan 5.11). While the Hosts tab shows, the app looks for `_rfb._tcp` and `_ssh._tcp` (macOS Remote Login). Each server found is resolved to an address and port, and offered with an Add button that opens the host form filled in. Looking stops a few seconds after the tab is left.
+  - In the emulator, the app's queries reach the Mac's Bonjour and the answers come back: the Mac's Screen Sharing shows with its network address. What the emulator itself announces doesn't get out, so a phone can't yet be found this way from the emulator.
 - Wake-on-LAN magic packet before connecting (per-host MAC address).
+  - **[v1.21]** Built (execution plan 5.11). A host's `wol_mac` gets the magic packet (six 0xFF bytes, then the MAC sixteen times, UDP port 9). It goes to each network's broadcast address and to the host's own address. It is sent before each connection attempt, VNC or SSH, at most every 10 s per host, and whenever the Hosts tab's Wake button is tapped.
+  - The config check reports a `wol_mac` that isn't a MAC address.
 - Auto-reconnect with backoff. While reconnecting, keep the last frame dimmed with an overlay, so the workspace doesn't collapse.
 - Several hosts at once: for example, a work Mac (three screens) plus a Linux server (Xvnc) plus SSH sessions.
 
@@ -728,7 +732,7 @@ All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
 - [ ] Resolution negotiation (section 8.5).
 - [ ] Input: pointer, keys, scroll, clipboard (section 8.8).
 - [ ] ARD auth (VNC-03) and VeNCrypt (VNC-04).
-- [ ] Saved hosts, mDNS discovery, Wake-on-LAN, auto-reconnect (section 8.9).
+- [ ] Saved hosts, mDNS discovery, Wake-on-LAN, auto-reconnect (section 8.9). **[v1.21]** Built: saved hosts (5.9), discovery and Wake-on-LAN (5.11), and reconnecting with backoff (5.6, 5.7). Not built: the dimmed last frame while reconnecting.
 - [ ] Adaptive quality and status metrics (section 8.6).
 - [ ] Test matrix and fuzzing (VNC-30 to VNC-33). **[v1.9]** Fuzzing (VNC-30) is done; the wayvnc part of the matrix (VNC-31) remains. **[v1.10]** The Docker matrix (VNC-31) is done. The manual matrix (VNC-33: macOS, Windows, Raspberry Pi) remains.
 - [x] Gaze focus and trackpad routing (section 15), needed to make multi-screen VNC usable. **[v1.18]** Built (execution plan 5.8).
@@ -1115,6 +1119,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-27 | 1.21 | Section 8.9: discovery (`_rfb._tcp` and `_ssh._tcp`) and Wake-on-LAN built (execution plan 5.11). In the emulator, mDNS reaches the Mac one way only: its answers come back, but what the emulator announces doesn't get out. |
 | 2026-12-27 | 1.20 | Sections 16 and 17: the phone UI built (execution plan 5.9), with live editing of every screen field; workspaces, exports and a designed status view not built. SSH-07 noted. |
 | 2026-12-27 | 1.19 | Section 12 and SSH-06: Keystore-backed secrets built (execution plan 5.10); biometric unlock waits for the phone UI. R12 noted. |
 | 2026-12-27 | 1.18 | Section 15: gaze focus, trackpad, keyboard and mouse routing built (execution plan 5.8), with what each does; hotkeys and the gaze pointer not built. |

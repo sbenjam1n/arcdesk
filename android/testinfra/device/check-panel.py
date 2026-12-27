@@ -319,9 +319,16 @@ def main() -> int:
     cv.write_png(out / "glasses.png", cr.screenshot(cr.status(), (1920, 1080)))
     cr.shell(f"am start -S -W -n {PKG}/.MainActivity --ez start true --ez still true --es tab panel")
     restarted = wait_for("the restarted app", lambda p: p["status"].get("presentation") == "shown" and int(p["status"].get("frames", "0")) > 10, 30)
-    time.sleep(0.5)
     same = restarted["screens"] == final["screens"] and restarted["settings"] == final["settings"]
-    same_pic = differs(final_pic, shot())
+    # frames are counted before the emulator shows the presentation (its window fades in): wait for the picture
+    end = time.time() + 10
+    while True:
+        after_pic = shot()
+        same_pic = differs(final_pic, after_pic)
+        if same_pic < 0.05 or time.time() > end:
+            break
+        time.sleep(0.3)
+    cv.write_png(out / "glasses-restarted.png", after_pic.astype(np.uint8))
     live.ok &= same and same_pic < 0.05
     print(f"after a restart, the same screens and settings: {same}; the same picture: {same_pic < 0.05} (differs by {same_pic:.3f})")
     result["saved"] = {"config": same, "picture_difference": same_pic}

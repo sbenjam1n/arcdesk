@@ -267,6 +267,8 @@ class TermHub(
     auth: (dev.arcdesk.core.Host) -> SshAuth?,
     knownHosts: KnownHosts,
     prompt: HostKeyPrompt,
+    /** Called before each attempt to connect to a host (Wake-on-LAN, 5.11). It must not throw. */
+    beforeConnect: (dev.arcdesk.core.Host) -> Unit = {},
 ) {
     val hosts = LinkedHashMap<String, SshHost>()
     val sessions = mutableListOf<Pair<Int, TermSession>>()
@@ -283,7 +285,7 @@ class TermHub(
             val a = auth(h)
             if (a == null) { notes += "ssh:${h.id}: no key or password for ${h.user.ifEmpty { "(no user)" }}"; return@forEachIndexed }
             val host = hosts.getOrPut(h.id) {
-                SshHost(h.id, { SshConnection(h.address, h.effectivePort, a, knownHosts, prompt) })
+                SshHost(h.id, { beforeConnect(h); SshConnection(h.address, h.effectivePort, a, knownHosts, prompt) })
             }
             val n = (counts[h.id] ?: 0) + 1
             counts[h.id] = n

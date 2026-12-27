@@ -4,6 +4,7 @@ import dev.arcdesk.core.Config
 import dev.arcdesk.core.Source
 import dev.arcdesk.core.vnc.Framebuffer
 import dev.arcdesk.core.vnc.Rect
+import dev.arcdesk.core.vnc.SocketTransport
 import dev.arcdesk.core.vnc.VncSession
 
 /**
@@ -25,6 +26,8 @@ class VncScreens(
     monitors: List<Pair<String, Int?>>,
     wantScreens: List<Pair<Int, Int>> = emptyList(),
     password: () -> String? = { null },
+    /** Called before each attempt to connect (Wake-on-LAN, 5.11). */
+    beforeConnect: () -> Unit = {},
 ) : VncSession.Sink {
     class Monitor(val index: Int?, label: String) {
         val cursor = CursorOverlay()
@@ -34,7 +37,10 @@ class VncScreens(
     }
 
     val monitors = monitors.map { (label, index) -> Monitor(index, label) }
-    val session = VncSession(address, port, this, password = password, wantScreens = wantScreens)
+    val session = VncSession(
+        address, port, this, password = password, wantScreens = wantScreens,
+        connect = { h, p -> beforeConnect(); SocketTransport(h, p, connectTimeoutMs = 3000) },
+    )
     @Volatile var connected = false
         private set
 
@@ -116,8 +122,11 @@ class VncScreens(
  * monitors than a server has asks it for that many (mode C), each the size of the screen that shows
  * it. Passwords come with Keystore-backed secrets (5.10): until then only hosts without one connect.
  */
-/** The config's VNC hosts; [password] gives a host's password by its id, when the server asks. */
-class VncHub(config: Config, password: (String) -> String? = { null }) {
+/**
+ * The config's VNC hosts; [password] gives a host's password by its id, when the server asks.
+ * [beforeConnect] runs before each attempt to connect to a host.
+ */
+class VncHub(config: Config, password: (String) -> String? = { null }, beforeConnect: (dev.arcdesk.core.Host) -> Unit = {}) {
     val hosts: List<VncScreens>
     /** Problems with the config's VNC screens, for the status. */
     val notes = mutableListOf<String>()
@@ -140,7 +149,7 @@ class VncHub(config: Config, password: (String) -> String? = { null }) {
                 val sc = indexed.firstOrNull { it.first == k }?.second ?: indexed.first().second
                 sc.widthPx to sc.heightPx
             }
-            VncScreens(id, host.address, host.effectivePort, screens.map { (i, s) -> config.screens[i].name to s.screen }, want, password = { password(id) }).also { v ->
+            VncScreens(id, host.address, host.effectivePort, screens.map { (i, s) -> config.screens[i].name to s.screen }, want, password = { password(id) }, beforeConnect = { beforeConnect(host) }).also { v ->
                 screens.forEachIndexed { k, (i, _) -> byScreen[i] = v.monitors[k].source }
             }
         }

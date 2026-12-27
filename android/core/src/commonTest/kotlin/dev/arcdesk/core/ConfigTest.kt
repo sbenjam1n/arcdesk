@@ -84,7 +84,8 @@ class ConfigModelTest {
         assertEquals(emptyList(), desk.problems())
         assertEquals(emptyList(), Config().problems())
         val bad = desk.copy(
-            hosts = desk.hosts + Host("work-mac", "vnc") + Host("odd", "rdp") + Host("tunnelled", "vnc", viaSsh = "work-mac"),
+            hosts = desk.hosts + Host("work-mac", "vnc") + Host("odd", "rdp") + Host("tunnelled", "vnc", viaSsh = "work-mac") +
+                Host("sleepy", "vnc", wolMac = "02:00:5e:10:00") + Host("woken", "vnc", wolMac = "02-00-5E-10-00-A1"),
             screens = listOf(
                 ScreenConfig("Gone", "vnc:missing"),
                 ScreenConfig("Wrong", "ssh:work-mac"),
@@ -98,7 +99,8 @@ class ConfigModelTest {
         assertTrue(p.any { "no host \"missing\"" in it }, p.toString())
         assertTrue(p.any { "host \"work-mac\" is vnc, not ssh" in it }, p.toString())
         assertTrue(p.any { "unrecognised source \"vnc:\"" in it }, p.toString())
-        assertEquals(6, p.size, p.toString())
+        assertTrue(p.any { "host \"sleepy\": wol_mac \"02:00:5e:10:00\" is not a MAC address" in it }, p.toString())
+        assertEquals(7, p.size, p.toString())
     }
 
     @Test fun presetsCoverDesktopNames() {
