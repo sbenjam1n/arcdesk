@@ -157,7 +157,9 @@ def test_replay_golden_matches_the_replay_loop():
         assert g["mode"] == e["mode"] and len(g["steps"]) == len(e["steps"])
         for gs, es in zip(g["steps"], e["steps"]):
             assert gs["k"] == es["k"] and gs["following"] == es["following"]
-            assert max(abs(a - b) for a, b in zip(gs["q"], es["q"])) < 1e-12
+            # 1e-9, not 1e-12: math libraries differ in the last bits between platforms (macOS made
+            # the file; CI runs Linux, 2e-12 apart), and the pose builds on hundreds of steps
+            assert max(abs(a - b) for a, b in zip(gs["q"], es["q"])) < 1e-9
     # the recording looks around (about 25 degrees either way) and follow mode moves the scene
     assert any(s["following"] for s in expected["configs"]["triple_follow.json"]["steps"])
     assert not any(s["following"] for s in expected["configs"]["default.json"]["steps"])
