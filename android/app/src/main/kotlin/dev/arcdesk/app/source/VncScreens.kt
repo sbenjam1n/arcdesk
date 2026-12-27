@@ -51,6 +51,12 @@ class VncScreens(
         placeCursor()
     }
 
+    /** Input: the pointer to ([x], [y]) in the framebuffer with [buttons] held, and the local cursor with it. */
+    fun movePointer(x: Int, y: Int, buttons: Int = 0) {
+        session.pointer(x, y, buttons)
+        placeCursor()
+    }
+
     override fun onConnection(connected: Boolean) {
         this.connected = connected
     }
@@ -141,6 +147,9 @@ class VncHub(config: Config) {
 
     /** The source for the config's screen number [index], if it shows VNC. */
     fun sourceFor(index: Int): ScreenSource? = byScreen[index]
+
+    /** The config's screen number that shows [monitor]. */
+    fun indexOf(monitor: VncScreens.Monitor): Int? = byScreen.entries.firstOrNull { it.value === monitor.source }?.key
 
     fun start() = hosts.forEach { it.start() }
 

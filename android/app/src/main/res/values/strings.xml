@@ -4,6 +4,12 @@
     <string name="start_glasses">Start on the glasses</string>
     <string name="stop_glasses">Stop</string>
     <string name="channel_glasses">Glasses</string>
+    <string name="lock_focus">Lock focus</string>
+    <string name="unlock_focus">Unlock focus</string>
+    <string name="capture_mouse">Mouse</string>
+    <string name="type_here">Type here</string>
+    <string name="trackpad_hint">Trackpad: %1$s</string>
+    <string name="trackpad_description">Trackpad for the screen with focus</string>
     <string name="notification_drawing">Drawing on %1$s</string>
     <string name="notification_waiting">Waiting for the glasses</string>
 </resources>

@@ -62,6 +62,8 @@ class ScreensDrawer(
     private val clock: () -> Double,
     private val hud: () -> Hud = { Hud() },
     private val external: (Int) -> ScreenSource? = { null },
+    /** Each frame, the view: returns the screen with input focus to outline, or -1 (execution plan 5.8). */
+    private val focus: (Quat) -> Int = { -1 },
 ) : FrameDrawer {
     private val scene = SceneRenderer(config)
     private val owned = mutableListOf<ScreenSource>()
@@ -86,7 +88,11 @@ class ScreensDrawer(
         scene.setScreens(config.screens.zip(sources))
     }
 
-    override fun draw(width: Int, height: Int) = scene.draw(width, height, view(), hud(), clock())
+    override fun draw(width: Int, height: Int) {
+        val v = view()
+        scene.focused = focus(v)
+        scene.draw(width, height, v, hud(), clock())
+    }
 
     override fun requestDigest() = scene.requestDigest()
 

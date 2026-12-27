@@ -141,8 +141,33 @@ class VncSession(
         }
     }
 
+    /**
+     * Runs [block] with the connected client on the input thread, after everything sent before it
+     * (keys, pointer moves and text keep their order). Dropped while not connected (execution plan 5.8).
+     */
+    fun input(block: (RfbClient) -> Unit) {
+        try {
+            pointerThread.execute {
+                val c = client ?: return@execute
+                runCatching { block(c); inputs++ }.onFailure { lastError = "input: ${it.javaClass.simpleName}: ${it.message}" }
+            }
+        } catch (_: java.util.concurrent.RejectedExecutionException) {     // stopped
+        }
+    }
+
+    /** Moves the pointer to ([x], [y]) with [buttons] held (see [RfbClient.pointer]), as it is: input, not placement. */
+    fun pointer(x: Int, y: Int, buttons: Int) {
+        pointer = x to y
+        input { it.pointer(x, y, buttons) }
+    }
+
+    /** Input messages sent ([input]). */
+    @Volatile var inputs = 0L
+        private set
+
+    /** Pointer placement and input: never the caller's thread (Android refuses network I/O on its main thread). */
     private val pointerThread: ScheduledExecutorService =
-        Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "vnc-pointer-$host:$port").apply { isDaemon = true } }
+        Executors.newSingleThreadScheduledExecutor { r -> Thread(r, "vnc-input-$host:$port").apply { isDaemon = true } }
 
     fun stats(): Stats {
         val c = client

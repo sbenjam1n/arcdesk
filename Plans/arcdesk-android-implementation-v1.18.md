@@ -1,9 +1,9 @@
 # ArcDesk for Android: Implementation Index
 
-Index Version: 1.17
+Index Version: 1.18
 Created: 2026-12-14
 Updated: 2026-12-27
-Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). The filter can take a slow steady turn for gyro bias (section 5). **[v1.16]** VNC screens are built (execution plan 5.6): each remote monitor in its own texture (section 8.4), and TigerVNC's cursor rules recorded (section 8.7). **[v1.17]** Terminal screens are built (execution plan 5.7): tmux over SSH renders and scrolls smoothly in the emulator (section 11).
+Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). The filter can take a slow steady turn for gyro bias (section 5). **[v1.16]** VNC screens are built (execution plan 5.6): each remote monitor in its own texture (section 8.4), and TigerVNC's cursor rules recorded (section 8.7). **[v1.17]** Terminal screens are built (execution plan 5.7): tmux over SSH renders and scrolls smoothly in the emulator (section 11). **[v1.18]** Input and gaze focus are built (execution plan 5.8): typing reaches the screen you look at in the emulator (section 15).
 Scope: an Android app that turns display glasses connected to a phone into a workspace of floating, head-anchored screens. Remote desktops over VNC are a first-class screen source.
 
 ---
@@ -557,26 +557,31 @@ Idea: run `arcdesk host` on the computer. It reuses desktop ArcDesk's virtual-di
 - A subtle focus outline shows which screen has focus.
 - A "focus lock" toggle pins focus to one screen.
 - This is what makes several VNC and SSH screens usable without a mouse.
+- **[v1.18]** Built (execution plan 5.8, core `GazeFocus`): the distance is the gaze's angle from each screen's rectangle (0 when it falls on it, curved screens taken as flat), and focus moves only when another screen is 2° nearer. Only screens that take input (VNC, terminals) get focus. Focus moved by hand (a swipe, the pointer leaving an edge) holds until the gaze settles on another screen. The outline is about 2.5 display pixels wide, light blue at 70%, drawn in the screen shader.
 
 ### Phone as trackpad
 
 - Relative pointer on the focused screen.
 - Tap to click; two-finger tap for right click; two-finger scroll.
 - Three-finger swipe moves focus to the next screen.
+- **[v1.18]** Built: gain 2 (phone pixels to screen pixels), a tap is under 24 px and 250 ms, a notch every 48 px of two-finger travel (natural direction), a swipe 150 px across. On a terminal the wheel scrolls the scrollback, goes to the program when it tracks the mouse, or sends arrow keys on the alternate screen, as xterm does.
 
 ### Keyboard
 
 - **Bluetooth keyboard:** the ArcDesk activity on the phone receives key events and forwards them. The same hotkeys as desktop work, such as Ctrl+Alt+Space to recenter.
 - **Soft keyboard:** a phone-side text field feeds the focused source. The Android IME gives voice dictation for free.
+- **[v1.18]** Built: the activity takes keys before its views, so arrows and Enter reach the remote; keys no screen takes (Back, volume) stay the phone's. VNC gets keysyms with XT scancodes; a terminal gets what xterm sends (core `TermKeys`: application cursor and keypad modes, `CSI 1;m` modifiers, Ctrl codes, Alt as ESC). The phone's keyboard types through a text field that empties after each commit. The desktop hotkeys (Ctrl+Alt+Space to recenter) are not built yet: recentering waits for live tracking on the phone.
 
 ### Bluetooth mouse
 
 - Pointer capture (`requestPointerCapture`) gives relative motion, routed to the focused source.
 - Moving past a screen edge hands the pointer to the neighbouring floating screen, like multi-monitor on a desktop.
+- **[v1.18]** Built: the trackpad view takes captured pointer events (relative motion, buttons, wheel). Hand-off works left and right, at the same height, for the trackpad too. The emulator can't inject a captured mouse, so this path waits for the phone and a mouse to be checked end to end.
 
 ### Gaze pointer (optional)
 
 - Head direction coarsely positions the cursor; the trackpad refines it.
+- **[v1.18]** Not built. `GazeHit` already gives where the gaze meets each screen.
 
 ## 16. Phone UI and Control
 
@@ -715,7 +720,7 @@ All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
 - [ ] Saved hosts, mDNS discovery, Wake-on-LAN, auto-reconnect (section 8.9).
 - [ ] Adaptive quality and status metrics (section 8.6).
 - [ ] Test matrix and fuzzing (VNC-30 to VNC-33). **[v1.9]** Fuzzing (VNC-30) is done; the wayvnc part of the matrix (VNC-31) remains. **[v1.10]** The Docker matrix (VNC-31) is done. The manual matrix (VNC-33: macOS, Windows, Raspberry Pi) remains.
-- [ ] Gaze focus and trackpad routing (section 15), needed to make multi-screen VNC usable.
+- [x] Gaze focus and trackpad routing (section 15), needed to make multi-screen VNC usable. **[v1.18]** Built (execution plan 5.8).
 
 ### Phase 3: SSH
 
@@ -1099,6 +1104,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-27 | 1.18 | Section 15: gaze focus, trackpad, keyboard and mouse routing built (execution plan 5.8), with what each does; hotkeys and the gaze pointer not built. |
 | 2026-12-27 | 1.17 | Section 11: terminal screens built in the app (execution plan 5.7). SSH-03 GL renderer; SSH-04 see-through via premultiplied alpha; SSH-05 several sessions; SSH-07 host keys until the phone UI asks; SSH-10 per-host startup command with `{n}`. |
 | 2026-12-27 | 1.16 | Section 8.4: mode A as one texture per monitor; mode C built. Section 8.7: TigerVNC's cursor rules. |
 | 2026-12-27 | 1.15 | Section 27.4: bridge client built; use `10.0.2.2` in the emulator (`adb reverse` adds about 44 ms). Section 5: the filter can take a slow steady turn for gyro bias (execution plan 1.12). |

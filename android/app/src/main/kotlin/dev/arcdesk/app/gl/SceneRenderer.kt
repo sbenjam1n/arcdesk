@@ -35,7 +35,7 @@ data class Hud(
  * ones, each through its own build of the screen shader (5.3). GL thread only.
  */
 class SceneRenderer(var config: Config) {
-    private class ScreenView(val cfg: ScreenConfig, val source: ScreenSource) {
+    private class ScreenView(val index: Int, val cfg: ScreenConfig, val source: ScreenSource) {
         var mesh: StripMesh? = null
         var key: List<Double>? = null
 
@@ -79,6 +79,9 @@ class SceneRenderer(var config: Config) {
     private var firstSource = 0
     private val digestWanted = AtomicBoolean(false)
 
+    /** The screen (index in the config) with input focus, outlined; -1 for none. Set before each [draw]. */
+    @Volatile var focused = -1
+
     /** Reads every 2D texture back after the next frame's uploads, into [dev.arcdesk.app.source.SourceStats.digest]. */
     fun requestDigest() = digestWanted.set(true)
 
@@ -98,10 +101,11 @@ class SceneRenderer(var config: Config) {
      */
     fun setScreens(pairs: List<Pair<ScreenConfig, ScreenSource>>) {
         releaseScreens()
-        for ((cfg, src) in pairs) {
+        for ((i, pair) in pairs.withIndex()) {
+            val (cfg, src) = pair
             if (src.external && externalProg == null) externalProg = ScreenProgram(external = true)  // only when needed
             src.attach()
-            screens.add(ScreenView(cfg, src))
+            screens.add(ScreenView(i, cfg, src))
         }
     }
 
@@ -167,6 +171,7 @@ class SceneRenderer(var config: Config) {
             GLES30.glUniform1f(u["u_bright"], 1f)
             GLES30.glUniform1i(u["u_swap_rb"], if (src.swapRb) 1 else 0)
             GLES30.glUniform1i(u["u_tex_alpha"], if (src.premultipliedAlpha) 1 else 0)
+            GLES30.glUniform1i(u["u_focus"], if (sv.index == focused) 1 else 0)
             val cur = src.cursor
             val cr = cur?.rect
             val withCursor = cur != null && cur.texture != 0 && cr != null

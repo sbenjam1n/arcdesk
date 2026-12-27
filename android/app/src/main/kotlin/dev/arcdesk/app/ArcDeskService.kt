@@ -27,6 +27,10 @@ import dev.arcdesk.app.gl.ScreensDrawer
 import dev.arcdesk.app.gl.SolidColourDrawer
 import dev.arcdesk.app.gl.TestSource
 import dev.arcdesk.app.source.VncHub
+import dev.arcdesk.app.input.InputRouter
+import dev.arcdesk.app.input.InputTarget
+import dev.arcdesk.app.input.TermTarget
+import dev.arcdesk.app.input.VncTarget
 import dev.arcdesk.app.term.FileKnownHosts
 import dev.arcdesk.app.term.FileSshKeyStorage
 import dev.arcdesk.app.term.TermHub
@@ -61,7 +65,8 @@ import java.io.PrintWriter
  * 5.5); `hud` to show the overlay without head tracking, e.g. `lost,following,calibrating=0.5,flash`;
  * `vncPointer` = `x,y` to put every VNC host's pointer there (framebuffer pixels; until input, 5.8);
  * `digest` = true to read every texture back once and show its CRC (tests); `sshTrust` = host key
- * fingerprints (`SHA256:...`, comma-separated) to accept on first use, until the phone UI asks (5.9);
+ * fingerprints (`SHA256:...`, comma-separated) to accept on first use, until the phone UI asks (5.9;
+ * kept for later starts without it);
  * and `termDump` = true to write each terminal's text to `files/term-<screen>.txt` (tests). Screens
  * whose source is `vnc:<host>` show that host ([VncHub], 5.6), `ssh:<host>` a terminal on it
  * ([TermHub], 5.7, logging in with the app's own key, shown in the status); the others show the
@@ -138,6 +143,9 @@ class ArcDeskService : Service() {
     private var configNote = "defaults"
     /** The VNC hosts the config's screens show; rebuilt when the config changes. */
     @Volatile private var vnc: VncHub? = null
+    /** Where the phone's keys, text and trackpad go (5.8); rebuilt with the screens that take input. */
+    @Volatile var input: InputRouter? = null
+        private set
     /** The terminals the config's screens show; rebuilt when the config or [sshTrust] changes. */
     @Volatile private var term: TermHub? = null
     private var sshTrust = emptySet<String>()
@@ -193,8 +201,9 @@ class ArcDeskService : Service() {
         }
         if (bridgeChanged) startBridge(newBridge)
         if (vnc == null || config != oldConfig) startVnc()
-        val newTrust = intent?.getStringExtra("sshTrust")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
-        if (term == null || config != oldConfig || newTrust != sshTrust) startTerminals(newTrust)
+        // without the extra, the fingerprints passed before still hold
+        val newTrust = intent?.getStringExtra("sshTrust")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: sshTrust
+        if (term == null || config != oldConfig || newTrust != sshTrust) { startTerminals(newTrust); startInput() }
         intent?.getStringExtra("vncPointer")?.split(',')?.mapNotNull { it.trim().toIntOrNull() }?.takeIf { it.size == 2 }?.let { (x, y) ->
             vnc?.hosts?.forEach { it.placePointer(x, y) }
         }
@@ -239,27 +248,28 @@ class ArcDeskService : Service() {
             val hub = vnc
             val terms = term
             val external = { i: Int -> hub?.sourceFor(i) ?: terms?.sourceFor(i) }
+            val focus = { v: Quat -> input?.let { it.updateGaze(v); it.focused } ?: -1 }
             when {
                 live != null -> ScreensDrawer(
                     config, kind, still, view = { live.view() }, clock = if (still) ({ 0.0 }) else elapsed,
-                    hud = { Hud(following = live.following, trackerLost = !live.tracker.connected) }, external = external,
+                    hud = { Hud(following = live.following, trackerLost = !live.tracker.connected) }, external = external, focus = focus,
                 )
                 steer == null -> {
                     val hud = parseHud(hudSpec)
                     val clock: () -> Double = if (still) ({ 0.0 }) else elapsed
-                    ScreensDrawer(config, kind, still, view = { Quat.IDENTITY }, clock = clock, hud = { hud }, external = external)
+                    ScreensDrawer(config, kind, still, view = { Quat.IDENTITY }, clock = clock, hud = { hud }, external = external, focus = focus)
                 }
                 steer.held -> {
                     // the desktop's render-replay frame at that step: marker and follow indicator included
                     val t = steer.seconds
                     ScreensDrawer(
                         config, kind, still = true, view = { steer.current }, clock = { t }, hud = { Hud(following = steer.following) },
-                        external = external,
+                        external = external, focus = focus,
                     )
                 }
                 else -> ScreensDrawer(
                     config, kind, still, view = { steer.view(SystemClock.elapsedRealtimeNanos()) }, clock = elapsed,
-                    hud = { Hud(following = steer.following) }, external = external,
+                    hud = { Hud(following = steer.following) }, external = external, focus = focus,
                 )
             }
         }
@@ -299,6 +309,14 @@ class ArcDeskService : Service() {
     private fun startVnc() {
         vnc?.close()
         vnc = VncHub(config).also { it.start() }
+    }
+
+    /** Routes input to the VNC monitors and terminals the config's screens show. */
+    private fun startInput() {
+        val targets = HashMap<Int, InputTarget>()
+        vnc?.let { hub -> for (h in hub.hosts) for (m in h.monitors) hub.indexOf(m)?.let { targets[it] = VncTarget(h, m) } }
+        term?.sessions?.forEach { (i, s) -> targets[i] = TermTarget(s.source) }
+        input = InputRouter(config.screens, targets)
     }
 
     /** Opens a terminal for each of the config's `ssh:<host>` screens (closing the previous ones). */
@@ -476,6 +494,12 @@ class ArcDeskService : Service() {
                             " title=${src.title.replace(' ', '_').ifEmpty { "-" }}" + (t.lastError?.let { " termError=${it.replace(' ', '_')}" } ?: ""),
                     )
                 }
+            }
+            input?.takeIf { it.hasTargets }?.let { r ->
+                appendLine(
+                    "input focus=${r.focused} focusName=${r.focusedName.replace(' ', '_')} locked=${r.locked} keys=${r.keys}" +
+                        " texts=${r.texts} moves=${r.moves} handoffs=${r.handoffs} focusChanges=${r.focusChanges}",
+                )
             }
             appendLine("frames=${s.frames} fps=${"%.1f".format(s.fps)} maxIntervalMs=${"%.1f".format(s.maxIntervalMs)} surface=${s.width}x${s.height}")
             appendLine("render=${s.phase} initMs=${s.initMs} firstFrameMs=${s.firstFrameMs}")

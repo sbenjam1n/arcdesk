@@ -44,6 +44,9 @@ class TermSource(override val label: String, val grid: TermGrid, theme: Terminal
     private val layout = TermLayout(grid, theme)
     private var renderer: TermRenderer? = null
     private var full = true
+    /** Lines scrolled back into the scrollback (index SSH-09); 0 shows the live screen. Any thread. */
+    @Volatile var scrollOffset = 0; private set
+    private var drawnOffset = 0
     private var lastCursor = -1L
     private var blinkOn = true
     /** Bytes fed in, and frames in which something was drawn. */
@@ -94,6 +97,14 @@ class TermSource(override val label: String, val grid: TermGrid, theme: Terminal
         runCatching { writes.execute { runCatching { out(bytes) } } }
     }
 
+    /** Scrolls the view [lines] back (positive) or forward, within the scrollback; the screen redraws. */
+    fun scrollBy(lines: Int) = lock.withLock {
+        scrollOffset = (scrollOffset + lines).coerceIn(0, if (term.altScreen) 0 else term.scrollbackSize)
+    }
+
+    /** Back to the live screen (typing does this). */
+    fun scrollToBottom() { if (scrollOffset != 0) lock.withLock { scrollOffset = 0 } }
+
     /** The screen's text, for tests. */
     fun text(): List<String> = lock.withLock { term.text() }
 
@@ -120,12 +131,15 @@ class TermSource(override val label: String, val grid: TermGrid, theme: Terminal
             fun include(row: Int) { if (row in 0 until grid.rows) { from = if (from < 0) row else minOf(from, row); to = maxOf(to, row) } }
             if (cursor != lastCursor) { include((lastCursor ushr 32).toInt()); include(term.cursorY); lastCursor = cursor }
             if (blink != blinkOn) { blinkOn = blink; if (term.cursorBlink) include(term.cursorY) }
+            val offset = scrollOffset
+            if (offset != drawnOffset) { full = true; drawnOffset = offset }
+            if (drawnOffset != 0 && from >= 0) full = true      // scrolled back, the view's rows aren't the screen's
             whole = full
             if (!whole && from < 0) { drawnFed = fed; stats.updateNanos += System.nanoTime() - t0; return }
             // a row's glyphs may overhang its neighbours (italics), so they are laid out too and clipped
             val rows = if (whole) null else maxOf(0, from - 1)..minOf(grid.rows - 1, to + 1)
             val tl = System.nanoTime()
-            layout.layout(term, TermView(blinkOn = blinkOn, rows = rows))
+            layout.layout(term, TermView(scrollOffset = drawnOffset, blinkOn = blinkOn, rows = rows))
             layoutNanos += System.nanoTime() - tl
             drawnFed = fed
         } finally {
@@ -174,6 +188,13 @@ class TermSession(val host: SshHost, val source: TermSource, val command: String
     }
 
     private fun run() {
+        try {
+            loop()
+        } catch (_: InterruptedException) {        // closed while waiting for a connection
+        }
+    }
+
+    private fun loop() {
         val buf = ByteArray(16384)
         while (!closed) {
             val conn: SshConnection = try {

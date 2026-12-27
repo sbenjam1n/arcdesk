@@ -45,6 +45,7 @@ uniform sampler2D u_cursor;
 uniform vec4 u_cursor_rect;    // x, y, w, h in source pixels
 uniform int u_swap_rb;
 uniform int u_tex_alpha;       // the texture's alpha is coverage, its colours premultiplied (a see-through terminal)
+uniform int u_focus;           // this screen has input focus: a thin outline just inside its edge
 
 vec4 lookup(vec2 uv) { return //LOOKUP; }
 
@@ -90,6 +91,12 @@ void main() {
     if (u_swap_rb == 1) acc = acc.bgra;
     // anti-aliased screen border (about one display pixel wide)
     vec2 fw = fwidth(v_uv);
+    if (u_focus == 1) {
+        // about 2.5 display pixels wide, mixed in over the content (premultiplied, so terminals too)
+        vec2 px = min(v_uv, 1.0 - v_uv) / max(fw, vec2(1e-6));
+        float ring = 0.7 * (1.0 - smoothstep(2.0, 3.0, min(px.x, px.y)));
+        acc = vec4(mix(acc.rgb, vec3(0.35, 0.75, 1.0), ring), mix(u_tex_alpha == 1 ? acc.a : 1.0, 1.0, ring));
+    }
     float edge = smoothstep(0.0, fw.x * 1.2, v_uv.x) * smoothstep(0.0, fw.x * 1.2, 1.0 - v_uv.x)
                * smoothstep(0.0, fw.y * 1.2, v_uv.y) * smoothstep(0.0, fw.y * 1.2, 1.0 - v_uv.y);
     float a = u_opacity * edge;

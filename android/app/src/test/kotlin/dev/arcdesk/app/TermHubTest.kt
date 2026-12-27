@@ -51,6 +51,24 @@ class TermHubTest {
         hub.close()
     }
 
+    @Test fun closingWhileTheSessionsWaitForAConnectionIsQuiet() {
+        val crashes = java.util.Collections.synchronizedList(mutableListOf<Throwable>())
+        val before = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { _, e -> crashes += e }
+        try {
+            // nothing listens on port 1: the host keeps retrying, and the sessions wait for it
+            val unreachable = config.copy(hosts = listOf(config.hosts[0].copy(address = "127.0.0.1", port = 1)))
+            val hub = TermHub(unreachable, { h -> SshAuth.Password(h.user) { "x".toCharArray() } }, InMemoryKnownHosts(), { _, _, _, _ -> false })
+            hub.start()
+            Thread.sleep(300)
+            hub.close()
+            Thread.sleep(300)
+            assertEquals(emptyList<Throwable>(), crashes.toList())
+        } finally {
+            Thread.setDefaultUncaughtExceptionHandler(before)
+        }
+    }
+
     @Test fun aHostWithoutCredentialsIsNotedAndNotOpened() {
         val hub = TermHub(config, { null }, InMemoryKnownHosts(), { _, _, _, _ -> false })
         assertTrue(hub.sessions.isEmpty())
