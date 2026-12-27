@@ -21,7 +21,10 @@
         <package android:name="moe.shizuku.privileged.api" />
     </queries>
 
+    <!-- usesCleartextTraffic: web screens (9.2) are a browser, and intranet pages and local servers are
+         often plain http. It affects only HTTP stacks (WebView); VNC and SSH are their own protocols. -->
     <application
+        android:usesCleartextTraffic="true"
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"

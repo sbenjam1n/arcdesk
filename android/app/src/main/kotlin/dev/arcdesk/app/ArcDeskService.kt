@@ -52,6 +52,9 @@ import dev.arcdesk.app.tracking.LiveSteering
 import dev.arcdesk.app.tracking.bridgeSteering
 import dev.arcdesk.app.usb.AndroidUsbBus
 import dev.arcdesk.app.usb.ProbeRunner
+import dev.arcdesk.app.web.WebHub
+import dev.arcdesk.app.web.WebTarget
+import dev.arcdesk.app.web.WebViewInput
 import dev.arcdesk.core.AxisMap
 import dev.arcdesk.core.TrackerOutput
 import dev.arcdesk.core.usb.RayNeoUsb
@@ -172,6 +175,8 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         private set
     /** The terminals the config's screens show; rebuilt when the config or [sshTrust] changes. */
     @Volatile private var term: TermHub? = null
+    /** The config's `web:` screens (9.2); made once, kept across rebuilds of the glasses' picture. */
+    private val web by lazy { WebHub(this, main) }
     private var sshTrust = emptySet<String>()
     /** Host keys seen but not trusted: "host:port type fingerprint". */
     private val sshAsked = java.util.concurrent.CopyOnWriteArraySet<String>()
@@ -238,6 +243,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         startUsb()
         val newSecrets = importSecrets() > 0
         if (vnc == null || config != oldConfig || newSecrets) startVnc()
+        web.sync(config)
         // without the extra, the fingerprints passed before still hold
         val newTrust = intent?.getStringExtra("sshTrust")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: sshTrust
         if (term == null || config != oldConfig || newTrust != sshTrust || newSecrets) { startTerminals(newTrust); startInput() }
@@ -313,6 +319,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
             startVnc()
             startTerminals(sshTrust)
         }
+        web.sync(new)
         startInput()
         dismiss()
         update()
@@ -465,7 +472,8 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
             val elapsed = { (SystemClock.elapsedRealtimeNanos() - started) / 1e9 }
             val hub = vnc
             val terms = term
-            val external = { i: Int -> hub?.sourceFor(i) ?: terms?.sourceFor(i) }
+            val pages = web
+            val external = { i: Int -> hub?.sourceFor(i) ?: terms?.sourceFor(i) ?: pages.sourceFor(i) }
             val focus = { v: Quat -> input?.let { it.updateGaze(v); it.focused } ?: -1 }
             when {
                 live != null -> ScreensDrawer(
@@ -591,6 +599,11 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         val targets = HashMap<Int, InputTarget>()
         vnc?.let { hub -> for (h in hub.hosts) for (m in h.monitors) hub.indexOf(m)?.let { targets[it] = VncTarget(h, m) } }
         term?.sessions?.forEach { (i, s) -> targets[i] = TermTarget(s.source) }
+        for (p in web.all) {
+            targets[p.index] = WebTarget(p.width, p.height, WebViewInput(p), p.cursor, history = { step ->
+                p.view?.let { v -> if (step < 0 && v.canGoBack()) v.goBack() else if (step > 0 && v.canGoForward()) v.goForward() }
+            })
+        }
         input = InputRouter(config.screens, targets)
     }
 
@@ -662,6 +675,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         vnc = null
         term?.close()
         term = null
+        web.close()
         displays.unregisterDisplayListener(listener)
         dismiss()
         super.onDestroy()
@@ -741,6 +755,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
             appendLine(t.statusLine())
             for ((f, note) in t.failures) appendLine("usbFailure=${f.name} usbNote=${note.replace(' ', '_')}")
         }
+        web.all.forEach { appendLine(it.statusLine()) }      // web screens (9.2)
         for (d in AndroidDisplays.all(displays)) {
             append("display ${d.id} \"${d.name}\"")
             if (d.presentation) append(" presentation")

@@ -17,6 +17,8 @@ class SurfaceTextureSource(
     override val width: Int,
     override val height: Int,
     private val producer: Producer,
+    /** A local cursor over the frames (a web screen's pointer); null for none. */
+    override val cursor: CursorOverlay? = null,
 ) : ScreenSource {
     interface Producer {
         fun start(surface: Surface, width: Int, height: Int)
@@ -57,6 +59,7 @@ class SurfaceTextureSource(
 
     /** A new frame is a texture latch, not a copy: the budget doesn't apply. */
     override fun update(budget: UploadBudget) {
+        cursor?.update()
         val st = surfaceTexture ?: return
         if (!available.getAndSet(false)) return
         val t0 = System.nanoTime()
@@ -77,6 +80,7 @@ class SurfaceTextureSource(
         if (tex != 0) GLES30.glDeleteTextures(1, intArrayOf(tex), 0)
         tex = 0
         hasFrame = false
+        cursor?.release()
     }
 
     override fun close() = producer.stop()

@@ -55,6 +55,16 @@ class TrackpadView(context: Context, private val router: () -> InputRouter?) : V
         return true
     }
 
+    /** A mouse's wheel over the trackpad, without capturing the mouse, scrolls the focused screen too. */
+    override fun onGenericMotionEvent(e: MotionEvent): Boolean {
+        if (e.actionMasked == MotionEvent.ACTION_SCROLL && e.isFromSource(InputDevice.SOURCE_CLASS_POINTER)) {
+            val r = router() ?: return false
+            e.getAxisValue(MotionEvent.AXIS_VSCROLL).toInt().takeIf { it != 0 }?.let { r.scroll(it) }
+            return true
+        }
+        return super.onGenericMotionEvent(e)
+    }
+
     override fun onCapturedPointerEvent(e: MotionEvent): Boolean {
         val r = router() ?: return false
         if (!e.isFromSource(InputDevice.SOURCE_MOUSE_RELATIVE) && !e.isFromSource(InputDevice.SOURCE_TOUCHPAD)) return false

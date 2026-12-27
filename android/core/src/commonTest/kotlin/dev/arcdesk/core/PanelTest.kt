@@ -54,6 +54,10 @@ class PanelTest {
         assertEquals(ConfigChange.SCREENS, ConfigChange.of(a, a.copy(screens = a.screens.map { it.copy(widthPx = 2560, heightPx = 1440) })))
         assertEquals(ConfigChange.SCREENS, ConfigChange.of(a, a.copy(screens = a.screens.map { it.copy(name = it.name + "!") })))
         assertEquals(ConfigChange.CONNECTIONS, ConfigChange.of(a, a.copy(screens = a.screens.map { it.copy(source = "ssh:box") })))
+        // a web page is a connection too (9.2): a new address loads it
+        val web = a.copy(screens = a.screens.map { it.copy(source = "web:https://example.org/") })
+        assertEquals(ConfigChange.CONNECTIONS, ConfigChange.of(a, web))
+        assertEquals(ConfigChange.CONNECTIONS, ConfigChange.of(web, web.copy(screens = web.screens.map { it.copy(source = "web:https://example.org/b") })))
         assertEquals(ConfigChange.CONNECTIONS, ConfigChange.of(a, a.copy(hosts = listOf(Host("box", "ssh", "10.0.0.2")))))
         // a remote screen whose index moves needs its connection remade
         val b = a.copy(screens = a.screens + ScreenConfig("Term", source = "ssh:box"))
