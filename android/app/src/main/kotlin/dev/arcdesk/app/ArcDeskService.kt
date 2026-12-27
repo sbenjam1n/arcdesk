@@ -52,6 +52,8 @@ import dev.arcdesk.app.tracking.LiveSteering
 import dev.arcdesk.app.tracking.bridgeSteering
 import dev.arcdesk.app.usb.AndroidUsbBus
 import dev.arcdesk.app.usb.ProbeRunner
+import dev.arcdesk.app.doc.PdfHub
+import dev.arcdesk.app.doc.PdfTarget
 import dev.arcdesk.app.web.WebHub
 import dev.arcdesk.app.web.WebTarget
 import dev.arcdesk.app.web.WebViewInput
@@ -177,6 +179,8 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
     @Volatile private var term: TermHub? = null
     /** The config's `web:` screens (9.2); made once, kept across rebuilds of the glasses' picture. */
     private val web by lazy { WebHub(this, main) }
+    /** The config's `pdf:` screens (9.5); a document stays open across rebuilds, like a web page. */
+    private val docs by lazy { PdfHub(this) }
     private var sshTrust = emptySet<String>()
     /** Host keys seen but not trusted: "host:port type fingerprint". */
     private val sshAsked = java.util.concurrent.CopyOnWriteArraySet<String>()
@@ -244,6 +248,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         val newSecrets = importSecrets() > 0
         if (vnc == null || config != oldConfig || newSecrets) startVnc()
         web.sync(config)
+        docs.sync(config)
         // without the extra, the fingerprints passed before still hold
         val newTrust = intent?.getStringExtra("sshTrust")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: sshTrust
         if (term == null || config != oldConfig || newTrust != sshTrust || newSecrets) { startTerminals(newTrust); startInput() }
@@ -320,6 +325,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
             startTerminals(sshTrust)
         }
         web.sync(new)
+        docs.sync(new)
         startInput()
         dismiss()
         update()
@@ -473,7 +479,8 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
             val hub = vnc
             val terms = term
             val pages = web
-            val external = { i: Int -> hub?.sourceFor(i) ?: terms?.sourceFor(i) ?: pages.sourceFor(i) }
+            val pdfs = docs
+            val external = { i: Int -> hub?.sourceFor(i) ?: terms?.sourceFor(i) ?: pages.sourceFor(i) ?: pdfs.sourceFor(i) }
             val focus = { v: Quat -> input?.let { it.updateGaze(v); it.focused } ?: -1 }
             when {
                 live != null -> ScreensDrawer(
@@ -604,6 +611,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
                 p.view?.let { v -> if (step < 0 && v.canGoBack()) v.goBack() else if (step > 0 && v.canGoForward()) v.goForward() }
             })
         }
+        for (d in docs.all) targets[d.index] = PdfTarget(d.width, d.height, d, d.cursor)
         input = InputRouter(config.screens, targets)
     }
 
@@ -676,6 +684,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         term?.close()
         term = null
         web.close()
+        docs.close()
         displays.unregisterDisplayListener(listener)
         dismiss()
         super.onDestroy()
@@ -756,6 +765,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
             for ((f, note) in t.failures) appendLine("usbFailure=${f.name} usbNote=${note.replace(' ', '_')}")
         }
         web.all.forEach { appendLine(it.statusLine()) }      // web screens (9.2)
+        docs.all.forEach { appendLine(it.statusLine()) }     // PDF screens (9.5)
         for (d in AndroidDisplays.all(displays)) {
             append("display ${d.id} \"${d.name}\"")
             if (d.presentation) append(" presentation")

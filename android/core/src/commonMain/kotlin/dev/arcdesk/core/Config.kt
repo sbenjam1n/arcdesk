@@ -34,6 +34,8 @@ sealed class Source {
     data class Ssh(val hostId: String) : Source() { override fun format() = "ssh:$hostId" }
     data class Web(val url: String) : Source() { override fun format() = "web:$url" }
     data class Video(val uri: String) : Source() { override fun format() = "video:$uri" }
+    /** Android: a PDF, by content:// or http(s) URI, file:// or absolute path, or a path in the app's files. */
+    data class Pdf(val uri: String) : Source() { override fun format() = "pdf:$uri" }
     /** Android: an app running on a Shizuku virtual display. */
     data class App(val pkg: String) : Source() { override fun format() = "app:$pkg" }
     /** Anything this version can't interpret; kept verbatim so it round-trips. */
@@ -56,6 +58,7 @@ sealed class Source {
                 "ssh" -> if (arg != null && HOST_ID.matches(arg)) Ssh(arg) else Unknown(s)
                 "web" -> if (!arg.isNullOrBlank()) Web(arg) else Unknown(s)
                 "video" -> if (!arg.isNullOrBlank()) Video(arg) else Unknown(s)
+                "pdf" -> if (!arg.isNullOrBlank()) Pdf(arg) else Unknown(s)
                 "app" -> if (arg != null && PACKAGE.matches(arg)) App(arg) else Unknown(s)
                 else -> Unknown(s)
             }

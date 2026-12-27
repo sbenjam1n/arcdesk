@@ -26,6 +26,8 @@ class TrackpadView(context: Context, private val router: () -> InputRouter?) : V
 
     init {
         isFocusable = true
+        // focus in touch mode too: "Capture mouse" focuses it after a tap, and captured events go to the focused view
+        isFocusableInTouchMode = true
         contentDescription = context.getString(dev.arcdesk.app.R.string.trackpad_description)
         setBackgroundColor(Color.rgb(0x20, 0x24, 0x28))
     }

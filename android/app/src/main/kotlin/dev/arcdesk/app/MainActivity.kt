@@ -63,10 +63,17 @@ class MainActivity : Activity() {
     private var tab = "panel"
     private var lastStatus = ""
     private var service: ArcDeskService? = null
+    /** Where a picked PDF goes (9.5): the panel's screen being edited. */
+    private var pdfPicked: ((String) -> Unit)? = null
+    /** The picked PDF's source, until the service is there to take it. */
+    private var pdfSource: String? = null
+    /** Holds focus when no field does, so no key is spent on leaving touch mode (see onCreate). */
+    private lateinit var keySink: View
 
     private val connection = object : ServiceConnection {
         override fun onServiceConnected(name: ComponentName?, binder: IBinder?) {
             service = (binder as? ArcDeskService.LocalBinder)?.service
+            deliverPdf()
         }
         override fun onServiceDisconnected(name: ComponentName?) {
             service = null
@@ -174,7 +181,7 @@ class MainActivity : Activity() {
                 addView(status)
             })
         }
-        panel = PanelView(this) { service }
+        panel = PanelView(this, ::pickPdf) { service }
         hosts = HostsView(this) { service }
         tabs["panel"] = panel
         tabs["input"] = inputTab
@@ -198,9 +205,21 @@ class MainActivity : Activity() {
             addView(start, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
             addView(stop, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }
+        // Keys after a touch: in touch mode with nothing focused, Android spends the first navigation key
+        // (arrows, Page Up/Down, Home/End, Tab, Space, Enter) on leaving touch mode, before the activity
+        // sees it. A view that holds focus when nothing else does stops that, so the key reaches the
+        // screen. First in the layout: a field that lets go of focus hands it here. 1 px: an empty view
+        // can't take focus.
+        keySink = View(this).apply {
+            isFocusable = true
+            isFocusableInTouchMode = true
+            tag = "keySink"
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(dev.arcdesk.app.ui.Colours.BG)
+            addView(keySink, LinearLayout.LayoutParams(1, 1))
             addView(startStop)
             addView(tabBar)
             addView(content, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -209,12 +228,54 @@ class MainActivity : Activity() {
         // Android 15 and later draw apps edge to edge (targetSdk 35+): keep clear of the system bars
         root.setOnApplyWindowInsetsListener { v, insets -> padForBars(v, insets, pad); insets }
         setContentView(root)
+        root.viewTreeObserver.addOnGlobalFocusChangeListener { _, now ->
+            if (now == null) keySink.post { if (currentFocus == null) keySink.requestFocus() }
+        }
+        keySink.requestFocus()
         handleExtras(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         handleExtras(intent)
+    }
+
+    /** The system's document picker, for a PDF screen; the read grant is kept so the service opens it after restarts. */
+    private fun pickPdf(done: (String) -> Unit) {
+        pdfPicked = done
+        val pick = Intent(Intent.ACTION_OPEN_DOCUMENT)
+            .addCategory(Intent.CATEGORY_OPENABLE)
+            .setType("application/pdf")
+        startActivityForResult(pick, PICK_PDF)
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode != PICK_PDF) return
+        val uri = data?.data
+        if (resultCode != RESULT_OK || uri == null) {
+            pdfPicked = null
+            return
+        }
+        try {
+            contentResolver.takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        } catch (e: SecurityException) {
+            // a provider without lasting grants: it opens until the phone restarts
+        }
+        pdfSource = "pdf:$uri"
+        deliverPdf()
+    }
+
+    /**
+     * Hands the picked PDF to the panel once the service is bound. A result comes back after onStart
+     * but before the binding (asynchronous) connects, and the panel's edits go through the service.
+     */
+    private fun deliverPdf() {
+        val src = pdfSource ?: return
+        if (service == null) return
+        pdfSource = null
+        pdfPicked?.invoke(src)
+        pdfPicked = null
     }
 
     override fun onStart() {
@@ -348,3 +409,5 @@ class MainActivity : Activity() {
         }
     }
 }
+
+private const val PICK_PDF = 95

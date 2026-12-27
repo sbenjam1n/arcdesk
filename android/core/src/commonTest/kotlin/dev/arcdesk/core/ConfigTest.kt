@@ -21,6 +21,9 @@ class SourceTest {
             "web:https://example.com/a?b=c#frag" to Source.Web("https://example.com/a?b=c#frag"),
             "video:content://media/external/video/media/42" to Source.Video("content://media/external/video/media/42"),
             "app:org.mozilla.firefox" to Source.App("org.mozilla.firefox"),
+            "pdf:content://com.android.providers.downloads.documents/document/msf%3A31" to
+                Source.Pdf("content://com.android.providers.downloads.documents/document/msf%3A31"),
+            "pdf:manuals/xp8.pdf" to Source.Pdf("manuals/xp8.pdf"),
         )
         for ((s, want) in cases) {
             assertEquals(want, Source.parse(s), s)
@@ -30,7 +33,7 @@ class SourceTest {
 
     @Test fun malformedSourcesAreKeptVerbatim() {
         for (s in listOf("", "virtual:x", "display:", "vnc:", "vnc:#1", "vnc:mac#", "vnc:mac#-1", "vnc:mac#1x",
-                         "vnc:bad host", "ssh:", "ssh:a b", "web:", "app:notapackage", "app:1bad.pkg", "rdp:host", "VNC:mac")) {
+                         "vnc:bad host", "ssh:", "ssh:a b", "web:", "pdf:", "pdf: ", "app:notapackage", "app:1bad.pkg", "rdp:host", "VNC:mac")) {
             val src = Source.parse(s)
             assertEquals(Source.Unknown(s), src, s)
             assertEquals(s, src.format())

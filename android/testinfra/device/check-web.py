@@ -68,7 +68,8 @@ PAGE2 = """<!doctype html><html><head><title>Page two</title>
 def web() -> dict:
     s = cr.status()
     ln = next((x for x in s["lines"] if x.startswith("web ")), "")
-    return dict(p.split("=", 1) for p in ln.split()[1:] if "=" in p)
+    # the line's keys are prefixed (webTitle=...): read them without it
+    return {k[3].lower() + k[4:]: v for k, v in (p.split("=", 1) for p in ln.split()[1:] if "=" in p)}
 
 
 def until(what: str, ok, seconds: float = 10):

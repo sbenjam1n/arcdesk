@@ -1,9 +1,9 @@
 # ArcDesk for Android: Implementation Index
 
-Index Version: 1.26
+Index Version: 1.27
 Created: 2026-12-14
 Updated: 2026-12-27
-Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). ~~The filter can take a slow steady turn for gyro bias (section 5).~~ **[v1.24]** Fixed: a slowing or quickening turn is no longer taken for gyro bias (execution plan 1.12, section 5). **[v1.16]** VNC screens are built (execution plan 5.6): each remote monitor in its own texture (section 8.4), and TigerVNC's cursor rules recorded (section 8.7). **[v1.17]** Terminal screens are built (execution plan 5.7): tmux over SSH renders and scrolls smoothly in the emulator (section 11). **[v1.18]** Input and gaze focus are built (execution plan 5.8): typing reaches the screen you look at in the emulator (section 15). **[v1.19]** Secrets are encrypted with a Keystore key (execution plan 5.10, section 12). **[v1.20]** The phone UI is built (execution plan 5.9): every screen field can be edited live (sections 16 and 17). **[v1.21]** Discovery and Wake-on-LAN are built (execution plan 5.11, section 8.9). **[v1.22]** The glasses' USB driver is built and tested against fake devices for every failure mode F1 to F6 (execution plan 5.12, sections 5 and 26); not yet run on real glasses. **[v1.23]** The Glasses USB Probe (S11) is built: one tap on the Status tab, a report to share (execution plan 6.1, section 26). **[v1.24]** The filter no longer takes a slowing turn for gyro bias (execution plan 1.12, section 5). **[v1.25]** The L4 dongle design study is written (execution plan 6.5, section 26.4). **[v1.26]** Web screens are built: a page browsed with the trackpad and keyboard in the emulator (execution plan 9.2, section 13).
+Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). ~~The filter can take a slow steady turn for gyro bias (section 5).~~ **[v1.24]** Fixed: a slowing or quickening turn is no longer taken for gyro bias (execution plan 1.12, section 5). **[v1.16]** VNC screens are built (execution plan 5.6): each remote monitor in its own texture (section 8.4), and TigerVNC's cursor rules recorded (section 8.7). **[v1.17]** Terminal screens are built (execution plan 5.7): tmux over SSH renders and scrolls smoothly in the emulator (section 11). **[v1.18]** Input and gaze focus are built (execution plan 5.8): typing reaches the screen you look at in the emulator (section 15). **[v1.19]** Secrets are encrypted with a Keystore key (execution plan 5.10, section 12). **[v1.20]** The phone UI is built (execution plan 5.9): every screen field can be edited live (sections 16 and 17). **[v1.21]** Discovery and Wake-on-LAN are built (execution plan 5.11, section 8.9). **[v1.22]** The glasses' USB driver is built and tested against fake devices for every failure mode F1 to F6 (execution plan 5.12, sections 5 and 26); not yet run on real glasses. **[v1.23]** The Glasses USB Probe (S11) is built: one tap on the Status tab, a report to share (execution plan 6.1, section 26). **[v1.24]** The filter no longer takes a slowing turn for gyro bias (execution plan 1.12, section 5). **[v1.25]** The L4 dongle design study is written (execution plan 6.5, section 26.4). **[v1.26]** Web screens are built: a page browsed with the trackpad and keyboard in the emulator (execution plan 9.2, section 13). **[v1.27]** The PDF screen is built, and the first navigation key after a touch is no longer lost (execution plan 9.5, sections 13 and 15).
 Scope: an Android app that turns display glasses connected to a phone into a workspace of floating, head-anchored screens. Remote desktops over VNC are a first-class screen source.
 
 ---
@@ -556,6 +556,27 @@ Idea: run `arcdesk host` on the computer. It reuses desktop ArcDesk's virtual-di
     - A local arrow cursor is drawn by the screen shader, as VNC's is.
   - Window focus wasn't a problem: keys and text reach the page in a `Presentation` on the private display.
   - The app allows cleartext HTTP, since intranet pages and local servers often use it. That affects only HTTP stacks; VNC and SSH are their own protocols.
+  - **[v1.27]** The status line's keys are prefixed (`webTitle=`, `webFrames=`...). Unprefixed, its `frames=` shadowed the renderer's for any reader that keeps the first of each key.
+
+### PDF screen
+
+- **[v1.27]** Built (execution plan 9.5), as a `pdf:<uri>` source: a content:// or http(s) URI, a file:// URI or absolute path, or a path in the app's files.
+  - No virtual display is needed: `PdfRenderer` draws pages into bitmaps, and a thread draws them onto the screen's `SurfaceTexture` with a hardware canvas.
+    - Rendering and drawing are separate threads, so scrolling never waits for a page to render.
+    - A page renders in about 150 ms on the emulator. The pages either side of those showing are rendered ahead.
+  - Layout (core `PdfLayout`, shared and tested on the JVM):
+    - Pages are stacked with a 16 px gap. At zoom 1 the widest page fits the screen's width.
+    - Fit to width, a Letter page is 3.14 px a point on a 1920-pixel screen. On the default screen (1.0 m wide at 1.6 m, 34.7°, 1.085 arcmin a pixel), 11 pt Helvetica's x-height is about 18 px, 19.6 arcmin (0.33°). That is above the critical print size of about 0.2°, where reading speed stops depending on print size. So the default reads well, and fit-page (a whole Letter page in 1080 px, 11 pt at 8 arcmin) does not.
+    - Zoom runs from 0.25 to 4, about the pointer. A page bigger than 12 MP at the current zoom is rendered only around what shows, with half a screen spare. Until the new render arrives, a piece from another zoom is stretched to fit.
+  - Input (`PdfTarget`):
+    - The wheel scrolls 96 px a notch, about three lines. A drag with the button held moves the page.
+    - Page Up/Down and Space go 90% of a screen. Up/Down arrows go 48 px.
+    - Left/Right turn pages, or scroll across when the page is wider than the screen. Home/End go to the ends.
+    - + and - zoom, 0 fits the width again, and P fits the whole page.
+    - A page indicator ("2 / 12", with the zoom when it isn't 100%) sits in the corner.
+  - The document stays open as long as its screen, across rebuilds of the glasses' picture. Another document reopens it, since `ConfigChange` counts PDF sources as connections.
+  - The panel's "PDF…" button opens the system picker. The read grant is kept (`takePersistableUriPermission`), so the screen opens the document again after restarts.
+  - A provider that gives a pipe is copied to the cache first, since `PdfRenderer` needs to seek. Downloads and copies are capped at 200 MB.
 
 ### Video
 
@@ -606,13 +627,20 @@ Idea: run `arcdesk host` on the computer. It reuses desktop ArcDesk's virtual-di
 
 - **Bluetooth keyboard:** the ArcDesk activity on the phone receives key events and forwards them. The same hotkeys as desktop work, such as Ctrl+Alt+Space to recenter.
 - **Soft keyboard:** a phone-side text field feeds the focused source. The Android IME gives voice dictation for free.
-- **[v1.18]** Built: the activity takes keys before its views, so arrows and Enter reach the remote; keys no screen takes (Back, volume) stay the phone's. VNC gets keysyms with XT scancodes; a terminal gets what xterm sends (core `TermKeys`: application cursor and keypad modes, `CSI 1;m` modifiers, Ctrl codes, Alt as ESC). The phone's keyboard types through a text field that empties after each commit. The desktop hotkeys (Ctrl+Alt+Space to recenter) are not built yet: recentering waits for live tracking on the phone.
+- **[v1.18]** Built: the activity takes keys before its views, so arrows and Enter reach the remote (**[v1.27]** except, until v1.27, the first one after a touch: see below); keys no screen takes (Back, volume) stay the phone's. VNC gets keysyms with XT scancodes; a terminal gets what xterm sends (core `TermKeys`: application cursor and keypad modes, `CSI 1;m` modifiers, Ctrl codes, Alt as ESC). The phone's keyboard types through a text field that empties after each commit. The desktop hotkeys (Ctrl+Alt+Space to recenter) are not built yet: recentering waits for live tracking on the phone.
+
+- **[v1.27]** The first navigation key after a touch was lost, on every screen, VNC and terminals included.
+  - Cause: in touch mode with nothing focused, `ViewRootImpl` spends the first navigation key on leaving touch mode. It moves focus to a view and drops the key before the activity's `dispatchKeyEvent`. Navigation keys are the arrows, Page Up/Down, Home/End, Tab, Space and Enter. Touching the trackpad puts the window in touch mode.
+  - Fix: a 1 px view that is focusable in touch mode holds focus whenever nothing else does. `ViewRootImpl` then doesn't take the key.
+  - Checked on the emulator: Page Down straight after the wheel, and Space straight after a trackpad tap, reach the screen.
 
 ### Bluetooth mouse
 
 - Pointer capture (`requestPointerCapture`) gives relative motion, routed to the focused source.
 - Moving past a screen edge hands the pointer to the neighbouring floating screen, like multi-monitor on a desktop.
 - **[v1.18]** Built: the trackpad view takes captured pointer events (relative motion, buttons, wheel). Hand-off works left and right, at the same height, for the trackpad too. The emulator can't inject a captured mouse, so this path waits for the phone and a mouse to be checked end to end.
+
+- **[v1.27]** The trackpad is now focusable in touch mode. "Capture mouse" focuses it after a tap, which is in touch mode, so before this its `requestFocus()` failed, and captured events go to the focused view. Still untried with a real mouse.
 
 ### Gaze pointer (optional)
 
@@ -1179,6 +1207,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-27 | 1.27 | Section 13: PDF screen built (execution plan 9.5): `PdfRenderer` onto the screen's `SurfaceTexture`, fit to width (11 pt at 0.33° on the default screen), scroll, pages, zoom, picker with a kept grant; web status keys prefixed. Section 15: the first navigation key after a touch is no longer lost (a focus holder); the trackpad takes focus in touch mode. |
 | 2026-12-27 | 1.26 | Section 13: web screens built (execution plan 9.2): a private virtual display with a WebView in a `Presentation`, kept across rebuilds; tap, hover, wheel, keys and inserted text; cleartext HTTP allowed. |
 | 2026-12-27 | 1.25 | Section 26.4: the L4 dongle study (S14) written and linked, `Plans/arcdesk-l4-dongle-study-v1.0.md` (execution plan 6.5): straight passthrough, ESP32-S3 over Bluetooth LE, gates G1 to G6. |
 | 2026-12-27 | 1.24 | Section 5: the v1.15 finding fixed (execution plan 1.12). A rest window counts only if its halves agree within 0.3°/s, so the slowing ends of a turn aren't taken for bias; desktop and port alike, golden files unchanged. A constant slow turn is still indistinguishable. |

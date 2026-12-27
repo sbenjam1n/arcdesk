@@ -33,7 +33,12 @@ import dev.arcdesk.core.fovFromDiagonal
  * `chip.<i>`, `chip.add`, `chip.tracking`, `screen.<field>`, `global.<key>`.
  */
 @SuppressLint("ViewConstructor")     // built in code only, never from a layout file
-class PanelView(context: Context, private val service: () -> ArcDeskService?) : ScrollView(context) {
+class PanelView(
+    context: Context,
+    /** Asks for a PDF on the phone and gives its source (`pdf:content://...`); null where there's no picker. */
+    private val pickPdf: (((String) -> Unit) -> Unit)? = null,
+    private val service: () -> ArcDeskService?,
+) : ScrollView(context) {
     private var cfg: Config? = null
     /** The screen being edited, or [TRACKING]. */
     private var selected = 0
@@ -204,6 +209,9 @@ class PanelView(context: Context, private val service: () -> ArcDeskService?) : 
         editor.addView(LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(source, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            pickPdf?.let { pick ->
+                addView(button(context.getString(R.string.pick_pdf), "screen.pdf") { pick { src -> editScreen(i) { it.copy(source = src) } } })
+            }
             addView(res)
         })
         rows = Panel.SCREEN.map { s ->

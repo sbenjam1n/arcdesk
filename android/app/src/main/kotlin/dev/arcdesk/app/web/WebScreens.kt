@@ -158,9 +158,10 @@ class WebScreen(
         display = null
     }
 
+    /** Keys are prefixed: a status reader keeps the first of each key, and the renderer's `frames=` comes later. */
     fun statusLine(): String =
-        "web screen=$index url=${currentUrl.replace(' ', '_')} title=${title.replace(' ', '_').ifEmpty { "-" }} progress=$progress " +
-            "loads=$loads frames=${source.stats.uploads}" + if (error.isNotEmpty()) " error=${error.replace(' ', '_')}" else ""
+        "web webScreen=$index webUrl=${currentUrl.replace(' ', '_')} webTitle=${title.replace(' ', '_').ifEmpty { "-" }} webProgress=$progress " +
+            "webLoads=$loads webFrames=${source.stats.uploads}" + if (error.isNotEmpty()) " webError=${error.replace(' ', '_')}" else ""
 
     companion object {
         /** CSS pixels are dp: at 160 dpi a 1920-pixel screen is 1920 CSS pixels wide, as on a desktop. */
