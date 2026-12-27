@@ -171,6 +171,52 @@ class PoseTest {
         close(Vec3(f.bias[0], f.bias[1], f.bias[2]), bias, rad(0.02))
         assertTrue(f.state.calibrated && f.state.atRest)
     }
+
+    /**
+     * The desktop simulator's sweep (devices/sim.py, `angles("sweep")` and `imu_from_motion`), joined
+     * at [t0]; the head holds still after [holdAfter]. Returns the largest yaw or pitch error (deg)
+     * after the startup, and the filter.
+     */
+    private fun sweep(t0: Double, seconds: Double = 30.0, bias: Vec3 = Vec3.ZERO, holdAfter: Double = Double.MAX_VALUE): Pair<Double, OrientationFilter> {
+        fun at(t: Double): Pair<Double, Double> {
+            val u = minOf(t, holdAfter)
+            return rad(25.0) * sin(u * 0.35) to rad(8.0) * sin(u * 0.23)
+        }
+        val f = OrientationFilter()
+        val dt = 0.002
+        val yaw0 = at(t0).first
+        var prev = at(t0)
+        var worst = 0.0
+        for (n in 1..(seconds * 500).toInt()) {
+            val cur = at(t0 + n * dt)
+            val dyaw = (cur.first - prev.first) / dt
+            val dpitch = (cur.second - prev.second) / dt
+            val pitch = cur.second
+            val gyro = Vec3(dpitch, dyaw * cos(pitch), -dyaw * sin(pitch))
+            val accel = Vec3(0.0, G * cos(pitch), -G * sin(pitch))
+            prev = cur
+            f.update(ImuSample(Vec3(gyro.x + bias.x, gyro.y + bias.y, gyro.z + bias.z), accel, dt, n * dt))
+            if (n * dt < 1.5) continue                      // the startup's gravity alignment
+            val (y, p, _) = f.state.q.yawPitchRoll()
+            worst = maxOf(worst, abs(deg(y - (cur.first - yaw0))), abs(deg(p - cur.second)))
+        }
+        return worst to f
+    }
+
+    /** Plan 1.12: a turn slowing at the end of a sweep is not a head at rest, so its rate isn't learned as bias. */
+    @Test fun aSweepJoinedMidTurnIsFollowed() {
+        for (t0 in listOf(0.0, 2.0, 4.0, 4.4, 5.0, 6.0, 9.0, 13.5)) {
+            val (worst, f) = sweep(t0)
+            assertTrue(worst < 2.0, "joined at $t0 s: off by $worst deg, bias ${f.bias.map { deg(it) }}")
+        }
+    }
+
+    @Test fun biasIsLearnedWhenTheHeadStopsAfterASweep() {
+        val bias = Vec3(rad(0.4), rad(-0.3), rad(0.2))
+        val (_, f) = sweep(4.4, seconds = 12.0, bias = bias, holdAfter = 12.4)
+        assertTrue(f.biasFromRest)
+        close(Vec3(f.bias[0], f.bias[1], f.bias[2]), bias, rad(0.03))
+    }
 }
 
 class GeometryTest {

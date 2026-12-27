@@ -626,7 +626,7 @@ Measured on an Intel MacBook Pro (Radeon Pro 5300M) with macOS 14 and RayNeo gla
 | Stereo side-by-side | ✅ | measured on-screen parallax matches the expected value |
 | Linux X11 virtual monitor, capture, full-screen render, restore | ✅ | Xorg with the dummy driver in Docker |
 | Install scripts | ✅ | run with a scratch home folder (macOS) and in a container (Linux) |
-| Unit tests | ✅ | 24 tests, passing on macOS and Linux |
+| Unit tests | ✅ | 47 tests, passing on macOS and Linux |
 | Head-motion directions while worn | ⚠️ | not yet confirmed on a head; `arcdesk calibrate` fixes the axes if needed |
 | RayNeo button codes | ⚠️ | taken from the protocol notes; check yours with `arcdesk probe` |
 | Linux Wayland | ⚠️ | untested |
@@ -725,7 +725,7 @@ Ideas, roughly in order:
   - Confirm the RayNeo button codes.
 - **OpenXR on Linux:** a RayNeo driver for Monado, so VR apps can use the glasses as a headset that tracks rotation only.
 - **Packaging:** Homebrew and PyPI.
-- **ArcDesk for Android** (in development, [`android/`](android/README.md)). It shows floating screens on the glasses from a phone, with VNC remote desktops and a built-in SSH terminal as first-class screen sources. Its shared Kotlin core already reproduces the desktop head tracking exactly, its VNC client decodes a real TigerVNC desktop pixel for pixel (and the app floats a three-monitor VNC desktop in the emulator, each monitor its own screen), its SSH service carries terminals and VNC over one connection per host, and its terminal emulator matches recordings of vim, htop and tmux (and the app shows tmux sessions over SSH as see-through terminal screens in the emulator, with typing going to the screen you look at, a phone control panel that moves screens live, and computers found on the network and woken before connecting). See the [execution plan](Plans/arcdesk-android-execution-plan-v1.31.md).
+- **ArcDesk for Android** (in development, [`android/`](android/README.md)). It shows floating screens on the glasses from a phone, with VNC remote desktops and a built-in SSH terminal as first-class screen sources. Its shared Kotlin core already reproduces the desktop head tracking exactly, its VNC client decodes a real TigerVNC desktop pixel for pixel (and the app floats a three-monitor VNC desktop in the emulator, each monitor its own screen), its SSH service carries terminals and VNC over one connection per host, and its terminal emulator matches recordings of vim, htop and tmux (and the app shows tmux sessions over SSH as see-through terminal screens in the emulator, with typing going to the screen you look at, a phone control panel that moves screens live, and computers found on the network and woken before connecting). See the [execution plan](Plans/arcdesk-android-execution-plan-v1.32.md).
 
 ## Development
 
@@ -739,7 +739,7 @@ UNIVERSAL=1 native/macos/build.sh       # rebuild the macOS helper for arm64 + x
 The unit tests cover:
 
 - the 3D math,
-- the fusion filter: yaw integration, gravity correction, initial alignment, bias learning and prediction,
+- the fusion filter: yaw integration, gravity correction, initial alignment, bias learning (at rest, not from a turn slowing down) and prediction,
 - RayNeo and XREAL packet parsing,
 - config round-trips,
 - pose modes and recentering,

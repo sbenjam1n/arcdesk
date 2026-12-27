@@ -65,6 +65,7 @@ class OrientationFilter:
         rest_gyro_dps: float = 2.0,
         rest_window_s: float = 0.8,
         max_bias_step_dps: float = 0.6,
+        rest_drift_dps: float = 0.3,
         initial_bias=(0.0, 0.0, 0.0),
     ):
         self.kp = kp
@@ -74,6 +75,7 @@ class OrientationFilter:
         self.rest_gyro = math.radians(rest_gyro_dps)
         self.rest_window_s = rest_window_s
         self.max_bias_step = math.radians(max_bias_step_dps)
+        self.rest_drift = math.radians(rest_drift_dps)
 
         self.bias = list(initial_bias)
         self.bias_from_rest = False
@@ -171,10 +173,17 @@ class OrientationFilter:
         if self._rest_time < self.rest_window_s:
             return
         n = len(self._rest_buf)
-        mean = [sum(v[i] for v in self._rest_buf) / n for i in range(3)]
+        h = n // 2
+        buf = list(self._rest_buf)
+        older = [sum(v[i] for v in buf[:h]) / h for i in range(3)]
+        newer = [sum(v[i] for v in buf[h:]) / (n - h) for i in range(3)]
+        mean = [(older[i] * h + newer[i] * (n - h)) / n for i in range(3)]
         step = math.sqrt(sum((mean[i] - self.bias[i]) ** 2 for i in range(3)))
+        # A head at rest reads a constant (the bias): the window's halves agree. A turn slowing down or
+        # speeding up, such as the end of a sweep, passes the tests above but not this one (plan 1.12).
+        drift = math.sqrt(sum((newer[i] - older[i]) ** 2 for i in range(3)))
         first = not self.bias_from_rest
-        if first or step < self.max_bias_step:
+        if drift < self.rest_drift and (first or step < self.max_bias_step):
             alpha = 1.0 if first else 0.3
             for i in range(3):
                 self.bias[i] += alpha * (mean[i] - self.bias[i])

@@ -38,10 +38,12 @@ class OrientationFilter(
     restGyroDps: Double = 2.0,
     val restWindowS: Double = 0.8,
     maxBiasStepDps: Double = 0.6,
+    restDriftDps: Double = 0.3,
     initialBias: Vec3 = Vec3.ZERO,
 ) {
     private val restGyro = rad(restGyroDps)
     private val maxBiasStep = rad(maxBiasStepDps)
+    private val restDrift = rad(restDriftDps)
 
     val bias = doubleArrayOf(initialBias.x, initialBias.y, initialBias.z)
     var biasFromRest = false
@@ -151,17 +153,30 @@ class OrientationFilter(
         restTime += dt
         if (restTime < restWindowS) return
         val n = restBuf.size
+        val h = n / 2
+        val older = DoubleArray(3)
+        val newer = DoubleArray(3)
         val mean = DoubleArray(3)
         for (i in 0 until 3) {
-            var sum = 0.0
-            for (v in restBuf) sum += v[i]
-            mean[i] = sum / n
+            var a0 = 0.0
+            var a1 = 0.0
+            for (k in 0 until n) if (k < h) a0 += restBuf[k][i] else a1 += restBuf[k][i]
+            older[i] = a0 / h
+            newer[i] = a1 / (n - h)
+            mean[i] = (older[i] * h + newer[i] * (n - h)) / n
         }
         var stepSq = 0.0
-        for (i in 0 until 3) stepSq += (mean[i] - bias[i]) * (mean[i] - bias[i])
+        var driftSq = 0.0
+        for (i in 0 until 3) {
+            stepSq += (mean[i] - bias[i]) * (mean[i] - bias[i])
+            driftSq += (newer[i] - older[i]) * (newer[i] - older[i])
+        }
         val step = sqrt(stepSq)
+        // A head at rest reads a constant (the bias): the window's halves agree. A turn slowing down or
+        // speeding up, such as the end of a sweep, passes the tests above but not this one (plan 1.12).
+        val drift = sqrt(driftSq)
         val first = !biasFromRest
-        if (first || step < maxBiasStep) {
+        if (drift < restDrift && (first || step < maxBiasStep)) {
             val alpha = if (first) 1.0 else 0.3
             for (i in 0 until 3) bias[i] += alpha * (mean[i] - bias[i])
             biasFromRest = true

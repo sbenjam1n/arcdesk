@@ -112,6 +112,60 @@ def test_slow_turn_not_absorbed_as_bias():
     assert abs(math.degrees(f.bias[1])) < 0.1
 
 
+def _sweep_error(t0: float, seconds: float = 30.0, bias_dps=(0.0, 0.0, 0.0), hold_after: float | None = None,
+                 rate: float = 500.0):
+    """Joins the simulator's sweep at t0 and follows it: the largest yaw and pitch error (deg) against
+    the true motion, and the filter. With `hold_after`, the head holds still from then on."""
+    from arcdesk.devices.sim import angles, imu_from_motion
+    def at(t):
+        return angles("sweep", min(t, hold_after) if hold_after is not None else t)
+    f = OrientationFilter()
+    dt = 1.0 / rate
+    b = [x * DEG for x in bias_dps]
+    yaw0 = at(t0)[0]
+    prev = at(t0)
+    worst = 0.0
+    for n in range(1, int(seconds * rate) + 1):
+        t = t0 + n * dt
+        cur = at(t)
+        gyro, accel = imu_from_motion(prev, cur, dt)
+        prev = cur
+        f.update(ImuSample(gyro=tuple(g + bb for g, bb in zip(gyro, b)), accel=accel, dt=dt, t_host=n * dt))
+        if n * dt < 1.5:                      # the startup's gravity alignment
+            continue
+        yaw, pitch, _ = q_yaw_pitch_roll(f.state.q)
+        worst = max(worst, abs(math.degrees(yaw - (cur[0] - yaw0))), abs(math.degrees(pitch - cur[1])))
+    return worst, f
+
+
+@pytest.mark.parametrize("t0", [0.0, 2.0, 4.0, 4.4, 5.0, 6.0, 9.0, 13.5])
+def test_sweep_joined_mid_turn_is_followed(t0):
+    """Plan 1.12: the sweep slows at each end. A slowing turn is not a head at rest, and its rate
+    must not be learned as gyro bias."""
+    worst, f = _sweep_error(t0)
+    assert worst < 2.0, (t0, worst, [math.degrees(x) for x in f.bias])
+
+
+def test_bias_learned_when_the_head_stops_after_a_sweep():
+    bias = (0.4, -0.3, 0.2)
+    _, f = _sweep_error(4.4, seconds=12.0, bias_dps=bias, hold_after=4.4 + 8.0)
+    assert f.bias_from_rest
+    assert np.allclose(f.bias, [x * DEG for x in bias], atol=0.03 * DEG), [math.degrees(x) for x in f.bias]
+
+
+def test_bias_learned_at_rest_through_gyro_noise():
+    """The window-halves test (plan 1.12) must not stop a noisy gyro at rest from being learned."""
+    import random
+    rnd = random.Random(7)
+    bias = (0.4 * DEG, -0.3 * DEG, 0.25 * DEG)
+    f = OrientationFilter()
+    sd = 0.5 * DEG                                  # per sample at 500 Hz: several times a MEMS gyro's
+    for n in range(1, 1501):
+        f.update(ImuSample(gyro=tuple(b + rnd.gauss(0.0, sd) for b in bias), accel=(0.0, G, 0.0), dt=0.002, t_host=n * 0.002))
+    assert f.bias_from_rest
+    assert np.allclose(f.bias, bias, atol=0.1 * DEG), [math.degrees(x) for x in f.bias]
+
+
 def test_prediction_extrapolates():
     f = OrientationFilter()
     synth(f, 1.0, lambda t: (0, 0, 0))
