@@ -32,6 +32,11 @@
     <string name="stereo_on">Stereo: on</string>
     <string name="stereo_off">Stereo: off</string>
     <string name="layouts">Layouts:</string>
+    <string name="workspaces">Workspaces:</string>
+    <string name="workspaces_none">none saved yet</string>
+    <string name="workspace_name">Workspace name</string>
+    <string name="workspace_save">Save</string>
+    <string name="workspace_remove">Remove</string>
     <string name="add_screen">Add a screen</string>
     <string name="tracking">Tracking</string>
     <string name="recenter_pitch">Recenter also levels pitch</string>

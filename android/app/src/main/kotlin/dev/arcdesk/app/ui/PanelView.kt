@@ -31,7 +31,8 @@ import dev.arcdesk.core.fovFromDiagonal
  * frame where it can (see [dev.arcdesk.core.ConfigChange]) and saves it.
  *
  * Views a test taps carry a string tag: `action.recenter`, `mode.<mode>`, `preset.<name>`,
- * `chip.<i>`, `chip.add`, `chip.tracking`, `screen.<field>`, `global.<key>`.
+ * `workspace.<name>`, `workspace.name`, `workspace.save`, `workspace.remove`, `chip.<i>`,
+ * `chip.add`, `chip.tracking`, `screen.<field>`, `global.<key>`.
  */
 @SuppressLint("ViewConstructor")     // built in code only, never from a layout file
 class PanelView(
@@ -50,6 +51,11 @@ class PanelView(
     private val hide = Button(context)
     private val stereo = Button(context)
     private val chips = LinearLayout(context)
+    /** One button a workspace (9.4): a tap opens it, sources and layout. */
+    private val spaces = LinearLayout(context)
+    private val spaceName = EditText(context)
+    /** The workspaces and the open one, as the buttons show them. */
+    private var spacesShown: Pair<List<String>, String?>? = null
     private val editor = LinearLayout(context)
     private var rows: List<SliderRow> = emptyList()
     private var enabledBox: CheckBox? = null
@@ -81,6 +87,29 @@ class PanelView(
                 button(p, "preset.$p") { edit { Panel.preset(it, p) }; select(0) }
             }.toTypedArray()))
         })
+        spaces.orientation = LinearLayout.HORIZONTAL
+        spaces.gravity = Gravity.CENTER_VERTICAL
+        root.addView(HorizontalScrollView(context).apply { addView(spaces) })
+        spaceName.apply {
+            tag = "workspace.name"
+            hint = context.getString(R.string.workspace_name)
+            setTextColor(Colours.TEXT)
+            setHintTextColor(Colours.DIM)
+            isSingleLine = true
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            imeOptions = EditorInfo.IME_ACTION_DONE
+        }
+        root.addView(bar(
+            spaceName,
+            button(R.string.workspace_save, "workspace.save") {
+                val n = spaceName.text.toString().trim().ifEmpty { "Workspace ${(cfg?.workspaces?.size ?: 0) + 1}" }
+                spaceName.setText(n)
+                edit { it.saveWorkspace(n) }
+            },
+            button(R.string.workspace_remove, "workspace.remove") {
+                spaceName.text.toString().trim().takeIf { it.isNotEmpty() }?.let { n -> edit { it.removeWorkspace(n) } }
+            },
+        ).also { (spaceName.layoutParams as LinearLayout.LayoutParams).apply { width = 0; weight = 1f } })
         map.tag = "map"
         root.addView(map, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, dp(220)))
         chips.orientation = LinearLayout.HORIZONTAL
@@ -108,6 +137,8 @@ class PanelView(
     private fun load(c: Config) {
         val old = cfg
         cfg = c
+        val shown = c.workspaces.map { it.name } to c.currentWorkspace
+        if (shown != spacesShown) buildSpaces(c, shown)
         map.screens = c.screens
         if (selected != TRACKING && selected !in c.screens.indices) selected = if (c.screens.isEmpty()) TRACKING else 0
         map.selected = selected
@@ -142,6 +173,20 @@ class PanelView(
 
     private fun editScreen(i: Int, f: (ScreenConfig) -> ScreenConfig) = edit { c ->
         if (i !in c.screens.indices) c else c.copy(screens = c.screens.mapIndexed { k, s -> if (k == i) f(s) else s })
+    }
+
+    private fun buildSpaces(c: Config, shown: Pair<List<String>, String?>) {
+        spacesShown = shown
+        spaces.removeAllViews()
+        spaces.addView(label(R.string.workspaces))
+        if (c.workspaces.isEmpty()) spaces.addView(label(R.string.workspaces_none))
+        for (w in c.workspaces) {
+            spaces.addView(button(w.name, "workspace.${w.name}") {
+                spaceName.setText(w.name)
+                edit { it.openWorkspace(w.name) }
+                select(0)
+            }.apply { setTextColor(if (w.name == shown.second) Colours.ACCENT else Colours.TEXT) })
+        }
     }
 
     private fun buildChips(c: Config) {

@@ -142,7 +142,7 @@ enum class ConfigChange {
     NONE,
     /** Only placement, looks and tracking: the renderer and pose take it on the next frame. */
     LIVE,
-    /** The set of screens or their pixels changed: the screens are rebuilt, connections kept. */
+    /** The set of screens, their pixels or what they show changed: the screens are rebuilt, connections kept. */
     SCREENS,
     /** Hosts or the screens' sources changed: connections to VNC and SSH hosts, web pages, PDFs and videos are remade too. */
     CONNECTIONS;
@@ -152,7 +152,9 @@ enum class ConfigChange {
             old == new -> NONE
             old.hosts != new.hosts || remote(old) != remote(new) -> CONNECTIONS
             old.screens.size != new.screens.size || old.tracker != new.tracker ||
-                old.screens.zip(new.screens).any { (a, b) -> a.widthPx != b.widthPx || a.heightPx != b.heightPx || a.name != b.name } -> SCREENS
+                old.screens.zip(new.screens).any { (a, b) ->
+                    a.widthPx != b.widthPx || a.heightPx != b.heightPx || a.name != b.name || a.source != b.source
+                } -> SCREENS
             else -> LIVE
         }
 

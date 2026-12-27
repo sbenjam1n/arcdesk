@@ -10,6 +10,7 @@ import android.widget.Button
 import android.widget.CheckBox
 import android.widget.SeekBar
 import androidx.test.core.app.ApplicationProvider
+import dev.arcdesk.app.ui.Colours
 import dev.arcdesk.app.ui.PanelView
 import dev.arcdesk.core.ScreenConfig
 import org.junit.Assert.assertEquals
@@ -69,6 +70,46 @@ class PanelViewTest {
         val saved = dev.arcdesk.core.Config.fromJson(File(context.filesDir, "config.json").readText())
         assertEquals(stepped, saved.screens[1].yaw, 1e-9)
         assertFalse(saved.screens[1].enabled)
+    }
+
+    @Test fun workspacesAreSavedAndOpenedInOneTap() {
+        val s = service(dev.arcdesk.core.Config.PRESETS["triple"]!!)
+        val p = panel(s)
+        // the triple layout, moved, saved as "Desk"
+        p.find<Button>("chip.1").performClick()
+        idle()
+        p.find<SeekBar>("screen.yaw").onKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+        val desk = s.currentConfig.screens
+        p.find<android.widget.EditText>("workspace.name").setText("Desk")
+        p.find<Button>("workspace.save").performClick()
+        idle()
+        assertEquals(listOf("Desk"), s.currentConfig.workspaces.map { it.name })
+        assertEquals("Desk", s.currentConfig.currentWorkspace)
+        // another layout under the next default name
+        p.find<Button>("preset.single").performClick()
+        p.find<android.widget.EditText>("workspace.name").setText("")
+        p.find<Button>("workspace.save").performClick()
+        p.refresh()
+        idle()
+        assertEquals(listOf("Desk", "Workspace 2"), s.currentConfig.workspaces.map { it.name })
+        assertEquals(1, s.currentConfig.screens.size)
+        // one tap on "Desk" brings its three screens back where they were, and shows it as open
+        val desks = p.find<Button>("workspace.Desk")
+        desks.performClick()
+        p.refresh()
+        idle()
+        assertEquals(desk, s.currentConfig.screens)
+        assertEquals("Desk", s.currentConfig.currentWorkspace)
+        assertEquals(Colours.ACCENT, p.find<Button>("workspace.Desk").currentTextColor)
+        assertEquals("Desk", p.find<android.widget.EditText>("workspace.name").text.toString())
+        // Remove takes the named one away
+        p.find<Button>("workspace.remove").performClick()
+        p.refresh()
+        idle()
+        assertEquals(listOf("Workspace 2"), s.currentConfig.workspaces.map { it.name })
+        assertEquals(null, p.findViewWithTag<View>("workspace.Desk"))
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(400))
+        assertEquals(listOf("Workspace 2"), dev.arcdesk.core.Config.fromJson(File(context.filesDir, "config.json").readText()).workspaces.map { it.name })
     }
 
     @Test fun trackingSettingsModesAndStereo() {

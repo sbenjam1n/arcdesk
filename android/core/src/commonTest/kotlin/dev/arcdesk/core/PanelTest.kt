@@ -64,6 +64,10 @@ class PanelTest {
         assertEquals(ConfigChange.CONNECTIONS, ConfigChange.of(pdf, pdf.copy(screens = pdf.screens.map { it.copy(source = "pdf:b.pdf") })))
         // and a video (9.3)
         assertEquals(ConfigChange.CONNECTIONS, ConfigChange.of(pdf, pdf.copy(screens = pdf.screens.map { it.copy(source = "video:clip.mp4") })))
+        // the phone's mirror (9.1) isn't a connection, but its screen is made on a rebuild: any new source rebuilds
+        val mirror = a.copy(screens = a.screens.map { it.copy(source = "mirror") })
+        assertEquals(ConfigChange.SCREENS, ConfigChange.of(a, mirror))
+        assertEquals(ConfigChange.SCREENS, ConfigChange.of(mirror, a))
         assertEquals(ConfigChange.CONNECTIONS, ConfigChange.of(a, a.copy(hosts = listOf(Host("box", "ssh", "10.0.0.2")))))
         // a remote screen whose index moves needs its connection remade
         val b = a.copy(screens = a.screens + ScreenConfig("Term", source = "ssh:box"))

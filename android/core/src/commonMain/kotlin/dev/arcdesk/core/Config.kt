@@ -143,6 +143,25 @@ data class Config(
     }
 
     /**
+     * The screens and mode as they are now, kept as the workspace [name] (execution plan 9.4): in
+     * place of one with that name, else added at the end. Hosts are referred to by id, so no secret
+     * goes into a workspace.
+     */
+    fun saveWorkspace(name: String): Config {
+        val n = name.trim()
+        require(n.isNotEmpty()) { "a workspace needs a name" }
+        val w = Workspace(n, mode, screens)
+        val i = workspaces.indexOfFirst { it.name == n }
+        return copy(workspaces = if (i < 0) workspaces + w else workspaces.toMutableList().also { it[i] = w })
+    }
+
+    fun removeWorkspace(name: String): Config = copy(workspaces = workspaces.filter { it.name != name.trim() })
+
+    /** The workspace that is open: the first whose screens are the screens now, and whose mode (if it sets one) is the mode. */
+    val currentWorkspace: String?
+        get() = workspaces.firstOrNull { it.screens == screens && (it.mode == null || it.mode == mode) }?.name
+
+    /**
      * Problems that would stop screens from opening: duplicate host ids, screens that name a missing
      * host or the wrong kind of host, SSH tunnels through a non-SSH host. Empty when the config is usable.
      */

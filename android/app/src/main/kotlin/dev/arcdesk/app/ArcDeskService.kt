@@ -811,6 +811,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         val c = config
         appendLine(
             "panel liveEdits=$liveEdits rebuilds=$rebuilds shows=$shows hidden=$hidden mode=${c.mode} stereo=${c.stereo}" +
+                " workspace=${c.currentWorkspace?.replace(' ', '_') ?: "-"}" +
                 (bridge?.let { " recenters=${it.recenters}" } ?: ""),
         )
         appendLine("settings " + Panel.GLOBAL.joinToString(" ") { "${it.key}=${Panel.get(c, it.key)}" })

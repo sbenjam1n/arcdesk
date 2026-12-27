@@ -1,9 +1,9 @@
 # ArcDesk for Android: Implementation Index
 
-Index Version: 1.29
+Index Version: 1.30
 Created: 2026-12-14
 Updated: 2026-12-27
-Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). ~~The filter can take a slow steady turn for gyro bias (section 5).~~ **[v1.24]** Fixed: a slowing or quickening turn is no longer taken for gyro bias (execution plan 1.12, section 5). **[v1.16]** VNC screens are built (execution plan 5.6): each remote monitor in its own texture (section 8.4), and TigerVNC's cursor rules recorded (section 8.7). **[v1.17]** Terminal screens are built (execution plan 5.7): tmux over SSH renders and scrolls smoothly in the emulator (section 11). **[v1.18]** Input and gaze focus are built (execution plan 5.8): typing reaches the screen you look at in the emulator (section 15). **[v1.19]** Secrets are encrypted with a Keystore key (execution plan 5.10, section 12). **[v1.20]** The phone UI is built (execution plan 5.9): every screen field can be edited live (sections 16 and 17). **[v1.21]** Discovery and Wake-on-LAN are built (execution plan 5.11, section 8.9). **[v1.22]** The glasses' USB driver is built and tested against fake devices for every failure mode F1 to F6 (execution plan 5.12, sections 5 and 26); not yet run on real glasses. **[v1.23]** The Glasses USB Probe (S11) is built: one tap on the Status tab, a report to share (execution plan 6.1, section 26). **[v1.24]** The filter no longer takes a slowing turn for gyro bias (execution plan 1.12, section 5). **[v1.25]** The L4 dongle design study is written (execution plan 6.5, section 26.4). **[v1.26]** Web screens are built: a page browsed with the trackpad and keyboard in the emulator (execution plan 9.2, section 13). **[v1.27]** The PDF screen is built, and the first navigation key after a touch is no longer lost (execution plan 9.5, sections 13 and 15). **[v1.28]** Video screens are built with the platform player; 1080p60 waits for the phone (execution plan 9.3, section 13). **[v1.29]** The phone mirror is built; the glasses' display chooser skips the app's own displays (execution plan 9.1, section 13).
+Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). ~~The filter can take a slow steady turn for gyro bias (section 5).~~ **[v1.24]** Fixed: a slowing or quickening turn is no longer taken for gyro bias (execution plan 1.12, section 5). **[v1.16]** VNC screens are built (execution plan 5.6): each remote monitor in its own texture (section 8.4), and TigerVNC's cursor rules recorded (section 8.7). **[v1.17]** Terminal screens are built (execution plan 5.7): tmux over SSH renders and scrolls smoothly in the emulator (section 11). **[v1.18]** Input and gaze focus are built (execution plan 5.8): typing reaches the screen you look at in the emulator (section 15). **[v1.19]** Secrets are encrypted with a Keystore key (execution plan 5.10, section 12). **[v1.20]** The phone UI is built (execution plan 5.9): every screen field can be edited live (sections 16 and 17). **[v1.21]** Discovery and Wake-on-LAN are built (execution plan 5.11, section 8.9). **[v1.22]** The glasses' USB driver is built and tested against fake devices for every failure mode F1 to F6 (execution plan 5.12, sections 5 and 26); not yet run on real glasses. **[v1.23]** The Glasses USB Probe (S11) is built: one tap on the Status tab, a report to share (execution plan 6.1, section 26). **[v1.24]** The filter no longer takes a slowing turn for gyro bias (execution plan 1.12, section 5). **[v1.25]** The L4 dongle design study is written (execution plan 6.5, section 26.4). **[v1.26]** Web screens are built: a page browsed with the trackpad and keyboard in the emulator (execution plan 9.2, section 13). **[v1.27]** The PDF screen is built, and the first navigation key after a touch is no longer lost (execution plan 9.5, sections 13 and 15). **[v1.28]** Video screens are built with the platform player; 1080p60 waits for the phone (execution plan 9.3, section 13). **[v1.29]** The phone mirror is built; the glasses' display chooser skips the app's own displays (execution plan 9.1, section 13). **[v1.30]** Workspaces are built: one tap opens a saved set of sources and their layout (execution plan 9.4, section 16).
 Scope: an Android app that turns display glasses connected to a phone into a workspace of floating, head-anchored screens. Remote desktops over VNC are a first-class screen source.
 
 ---
@@ -696,7 +696,9 @@ Idea: run `arcdesk host` on the computer. It reuses desktop ArcDesk's virtual-di
   - Hosts: each host's connection state, host keys to trust, passwords (stored encrypted), and a form to add, change or remove hosts.
   - Status: the service's status.
   - Edits apply live from the next frame when only placement, looks or tracking change. A change to the set of screens or their pixels rebuilds them; one to hosts or sources reconnects (core `ConfigChange`). Edits are saved to `config.json` within 300 ms.
-  - Workspaces are not built yet.
+    - **[v1.30]** Any change of a screen's source rebuilds the screens, at least.
+    - Before, a source that isn't a connection (`test`, or `mirror`) changed at the same index, with the same name and size, counted as live. So a mirror screen made that way never started capturing.
+  - ~~Workspaces are not built yet.~~ **[v1.30]** Workspaces are built (below).
 
 ### Quick actions
 
@@ -707,6 +709,19 @@ Idea: run `arcdesk host` on the computer. It reuses desktop ArcDesk's virtual-di
 
 - A workspace is a named set of sources plus their placement. For example, "Desk" holds the work Mac over VNC (three screens), an SSH session to a server, and a notes web screen.
 - Opening a workspace connects everything and restores the layout.
+- **[v1.30]** Built (execution plan 9.4):
+  - A workspace is the config's `workspaces` entry: a name, its screens (sources and placement, every screen field) and optionally a mode.
+    - Hosts are named by id, so no password or key goes into one.
+    - The desktop app has no workspaces and ignores the key.
+  - The panel, under the layouts:
+    - One button a workspace. One tap opens it: its screens replace the current ones, connections are made for the new sources and closed for the old, and its mode is set if it has one.
+    - The open one is highlighted. It is the first whose screens equal the current screens (and whose mode, if set, is the mode). Moving a screen afterwards leaves no workspace open until it is saved again.
+    - A name field with Save (the current screens and mode under that name, replacing a workspace of that name) and Remove.
+    - Tapping a workspace puts its name in the field, so Save updates it.
+  - The service's panel status line gives the open one (`workspace=`).
+  - On the emulator, from a one-screen workspace: "Desk" (VNC triple, an SSH terminal and a web page) came back complete 9–10 s after the tap on a cold start, and 2 s warm.
+    - On the cold start, VNC and the page were back at 4.6 s. SSH took the rest: about 6.5 s in "Connecting", the first use of sshj and BouncyCastle on a memory-starved emulator.
+    - Warm, the whole workspace was back in 1.9 s with a new SSH connection. To measure on the phone.
 
 ### Screen-off operation
 
@@ -843,7 +858,7 @@ All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
 - [ ] Phone mirror (MediaProjection). **[v1.29]** Built; on the XP8 still to check (section 13).
 - [ ] Web screens (app-owned virtual display + WebView).
 - [ ] Video ~~(Media3)~~. **[v1.28]** Built with the platform player; 1080p60 on a phone still to check.
-- [ ] Workspaces (section 16).
+- [x] Workspaces (section 16). **[v1.30]** Built.
 
 ### Phase 5: Shizuku virtual displays
 
@@ -1242,6 +1257,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-27 | 1.30 | Section 16: workspaces built (the panel's buttons, one tap to open, Save and Remove, the open one shown); any source change now rebuilds the screens (a mirror made by a same-index edit never captured); restore times on the emulator. |
 | 2026-12-27 | 1.29 | Section 13: the phone mirror built (consent from the panel, a projection's one virtual display into the screen's texture, the foreground type claimed and dropped, stopping from the status bar); the display chooser skips the app's own displays (the mirror's is a bigger presentation display, and the picture had moved onto it); the single-app sharing [VERIFY] answered (API 34). |
 | 2026-12-27 | 1.28 | Section 13: video screens built with the platform `MediaPlayer` (not Media3: no new library, same decoder path); rebuilds reattach with a seek; video-player keys; the picker takes PDFs and videos; emulator frame rates and why 1080p60 waits for a phone. Section 18: Media3 not used yet. |
 | 2026-12-27 | 1.27 | Section 13: PDF screen built (execution plan 9.5): `PdfRenderer` onto the screen's `SurfaceTexture`, fit to width (11 pt at 0.33° on the default screen), scroll, pages, zoom, picker with a kept grant; web status keys prefixed. Section 15: the first navigation key after a touch is no longer lost (a focus holder); the trackpad takes focus in touch mode. |

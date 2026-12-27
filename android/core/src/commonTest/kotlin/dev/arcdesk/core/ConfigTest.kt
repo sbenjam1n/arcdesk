@@ -83,6 +83,31 @@ class ConfigModelTest {
         assertFailsWith<NoSuchElementException> { desk.openWorkspace("Nope") }
     }
 
+    @Test fun workspacesAreSavedOpenedAndRemoved() {
+        val opened = desk.openWorkspace("Desk")
+        assertEquals("Desk", opened.currentWorkspace)
+        assertEquals(null, desk.currentWorkspace)
+        // a moved screen: no workspace is open any more, until it is saved again
+        val moved = opened.copy(screens = opened.screens.map { it.copy(yaw = it.yaw + 5) })
+        assertEquals(null, moved.currentWorkspace)
+        val saved = moved.saveWorkspace(" Desk ")
+        assertEquals(listOf("Desk"), saved.workspaces.map { it.name })
+        assertEquals("Desk", saved.currentWorkspace)
+        assertEquals(listOf(-33.0, 43.0), saved.workspaces[0].screens.map { it.yaw })
+        // another name is added at the end, with the mode
+        val two = saved.copy(screens = Config.PRESETS["single"]!!, mode = "follow").saveWorkspace("Reading")
+        assertEquals(listOf("Desk", "Reading"), two.workspaces.map { it.name })
+        assertEquals("follow", two.workspaces[1].mode)
+        assertEquals("Reading", two.currentWorkspace)
+        assertEquals("Desk", two.openWorkspace("Desk").currentWorkspace)
+        assertEquals("anchored", two.openWorkspace("Desk").mode)
+        // a workspace that sets a mode isn't open in another mode
+        assertEquals(null, two.openWorkspace("Desk").copy(mode = "follow").currentWorkspace)
+        assertEquals(listOf("Reading"), two.removeWorkspace("Desk").workspaces.map { it.name })
+        assertEquals(two, Config.fromJson(two.toJson()))
+        assertFailsWith<IllegalArgumentException> { desk.saveWorkspace("  ") }
+    }
+
     @Test fun problemsFindsBrokenReferences() {
         assertEquals(emptyList(), desk.problems())
         assertEquals(emptyList(), Config().problems())
