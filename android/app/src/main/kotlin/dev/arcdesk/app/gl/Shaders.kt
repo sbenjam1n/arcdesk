@@ -44,6 +44,7 @@ uniform int u_has_cursor;
 uniform sampler2D u_cursor;
 uniform vec4 u_cursor_rect;    // x, y, w, h in source pixels
 uniform int u_swap_rb;
+uniform int u_tex_alpha;       // the texture's alpha is coverage, its colours premultiplied (a see-through terminal)
 
 vec4 lookup(vec2 uv) { return //LOOKUP; }
 
@@ -92,7 +93,7 @@ void main() {
     float edge = smoothstep(0.0, fw.x * 1.2, v_uv.x) * smoothstep(0.0, fw.x * 1.2, 1.0 - v_uv.x)
                * smoothstep(0.0, fw.y * 1.2, v_uv.y) * smoothstep(0.0, fw.y * 1.2, 1.0 - v_uv.y);
     float a = u_opacity * edge;
-    frag = vec4(acc.rgb * u_bright * a, a);
+    frag = vec4(acc.rgb * u_bright * a, (u_tex_alpha == 1 ? acc.a : 1.0) * a);
 }
 """
 

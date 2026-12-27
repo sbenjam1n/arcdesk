@@ -123,6 +123,7 @@ class SceneRenderer(var config: Config) {
             }
         }
         if (screens.isNotEmpty()) firstSource = (firstSource + 1) % screens.size
+        GLES30.glViewport(0, 0, width, height)      // sources that draw into their own textures (terminals) change it
         if (digestWanted.getAndSet(false)) {
             for (sv in screens) if (!sv.source.external && sv.source.texture != 0) {
                 sv.source.stats.cpuDigest = sv.source.cpuDigest()
@@ -165,6 +166,7 @@ class SceneRenderer(var config: Config) {
             GLES30.glUniform1f(u["u_opacity"], sv.cfg.opacity.toFloat())
             GLES30.glUniform1f(u["u_bright"], 1f)
             GLES30.glUniform1i(u["u_swap_rb"], if (src.swapRb) 1 else 0)
+            GLES30.glUniform1i(u["u_tex_alpha"], if (src.premultipliedAlpha) 1 else 0)
             val cur = src.cursor
             val cr = cur?.rect
             val withCursor = cur != null && cur.texture != 0 && cr != null

@@ -26,11 +26,11 @@ class SourceStats {
 
 /**
  * What one floating screen shows, as a GL texture (execution plan 5.3, R§4, R§6). Three kinds:
- *  - CPU pixels with changed rectangles ([PixelBufferSource]): VNC, the terminal, test sources;
+ *  - CPU pixels with changed rectangles ([PixelBufferSource]): VNC, test sources;
  *    uploaded through a ring of pixel buffer objects;
  *  - external textures ([SurfaceTextureSource]): video, phone mirroring, app virtual displays,
  *    zero-copy from a `Surface`;
- *  - (later) GL-drawn sources that render into their own texture.
+ *  - GL-drawn sources that render into their own texture ([dev.arcdesk.app.term.TermSource]).
  *
  * [attach], [update] and [detach] run on the GL thread; producers feed a source from their own
  * threads. [width] and [height] are 0 until the first content arrives: the renderer skips the screen.
@@ -53,6 +53,12 @@ interface ScreenSource {
      * test source). Tests wait for this before comparing frames; live sources never settle.
      */
     val settled: Boolean
+    /**
+     * The texture's alpha is coverage and its colours are premultiplied by it, so what lies behind
+     * shows through where it is clear (a see-through terminal). Otherwise alpha is ignored: VNC's
+     * fourth byte is padding.
+     */
+    val premultipliedAlpha: Boolean get() = false
     /** A cursor drawn over the content (VNC's local cursor); null for none. */
     val cursor: CursorOverlay? get() = null
     val aspect: Double get() = if (height > 0) width.toDouble() / height else 16.0 / 9.0

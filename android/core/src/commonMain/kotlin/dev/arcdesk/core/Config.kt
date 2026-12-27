@@ -241,6 +241,12 @@ data class Host(
     @SerialName("via_ssh") val viaSsh: String = "",
     /** MAC address for Wake-on-LAN, "aa:bb:cc:dd:ee:ff". */
     @SerialName("wol_mac") val wolMac: String = "",
+    /**
+     * SSH: typed into each new terminal once the shell starts, e.g. "tmux new -A -s main" (index SSH-10).
+     * "{n}" becomes the terminal's number on this host (1, 2, ...), so "tmux new -A -s main{n}" gives
+     * each screen its own session.
+     */
+    val command: String = "",
 ) {
     val effectivePort: Int get() = if (port > 0) port else if (kind == "ssh") 22 else 5900
 

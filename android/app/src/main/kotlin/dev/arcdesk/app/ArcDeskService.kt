@@ -27,10 +27,19 @@ import dev.arcdesk.app.gl.ScreensDrawer
 import dev.arcdesk.app.gl.SolidColourDrawer
 import dev.arcdesk.app.gl.TestSource
 import dev.arcdesk.app.source.VncHub
+import dev.arcdesk.app.term.FileKnownHosts
+import dev.arcdesk.app.term.FileSshKeyStorage
+import dev.arcdesk.app.term.TermHub
+import dev.arcdesk.app.term.TermSource
+import dev.arcdesk.core.ssh.HostKeyPrompt
+import dev.arcdesk.core.ssh.SshKeyInfo
+import dev.arcdesk.core.ssh.SshKeyType
+import dev.arcdesk.core.ssh.SshKeys
 import dev.arcdesk.app.tracking.BridgeSteering
 import dev.arcdesk.app.tracking.ReplaySteering
 import dev.arcdesk.core.BridgeTracker
 import dev.arcdesk.core.Config
+import dev.arcdesk.core.Source
 import dev.arcdesk.core.ImuSample
 import dev.arcdesk.core.Quat
 import dev.arcdesk.core.ReplayDriver
@@ -51,8 +60,12 @@ import java.io.PrintWriter
  * desktop `arcdesk imu-bridge` to steer it live (`on` for 127.0.0.1:7701, through `adb reverse`;
  * 5.5); `hud` to show the overlay without head tracking, e.g. `lost,following,calibrating=0.5,flash`;
  * `vncPointer` = `x,y` to put every VNC host's pointer there (framebuffer pixels; until input, 5.8);
- * and `digest` = true to read every texture back once and show its CRC (tests). Screens whose
- * source is `vnc:<host>` show that host ([VncHub], 5.6); the others show the synthetic source.
+ * `digest` = true to read every texture back once and show its CRC (tests); `sshTrust` = host key
+ * fingerprints (`SHA256:...`, comma-separated) to accept on first use, until the phone UI asks (5.9);
+ * and `termDump` = true to write each terminal's text to `files/term-<screen>.txt` (tests). Screens
+ * whose source is `vnc:<host>` show that host ([VncHub], 5.6), `ssh:<host>` a terminal on it
+ * ([TermHub], 5.7, logging in with the app's own key, shown in the status); the others show the
+ * synthetic source.
  * Foreground service type `connectedDevice`: the glasses are a USB device, and the screens come
  * over the network. `adb shell dumpsys activity service dev.arcdesk.app/.ArcDeskService` prints
  * [statusText], which the emulator and phone checks read.
@@ -80,7 +93,7 @@ class ArcDeskService : Service() {
         const val TEST_COLOUR = 0xFF2060C0.toInt()
 
         /** Test extras the service takes (see the class comment); others are ignored. */
-        val TEST_EXTRAS = listOf("scene", "still", "hud", "replay", "replayStep", "bridge", "vncPointer", "digest")
+        val TEST_EXTRAS = listOf("scene", "still", "hud", "replay", "replayStep", "bridge", "vncPointer", "digest", "sshTrust", "termDump")
 
         fun start(context: Context, extras: android.os.Bundle? = null) {
             val i = Intent(context, ArcDeskService::class.java)
@@ -125,6 +138,15 @@ class ArcDeskService : Service() {
     private var configNote = "defaults"
     /** The VNC hosts the config's screens show; rebuilt when the config changes. */
     @Volatile private var vnc: VncHub? = null
+    /** The terminals the config's screens show; rebuilt when the config or [sshTrust] changes. */
+    @Volatile private var term: TermHub? = null
+    private var sshTrust = emptySet<String>()
+    /** Host keys seen but not trusted: "host:port type fingerprint". */
+    private val sshAsked = java.util.concurrent.CopyOnWriteArraySet<String>()
+    private val sshKeys by lazy { SshKeys(FileSshKeyStorage(File(filesDir, "ssh/keys"))) }
+    private val knownHosts by lazy { FileKnownHosts(File(filesDir, "ssh/known_hosts")) }
+    /** The app's own SSH key, made on first use (index SSH-06; Keystore-encrypted in 5.10). */
+    @Volatile private var sshKey: SshKeyInfo? = null
     private val started = SystemClock.elapsedRealtimeNanos()
 
     private val listener = object : DisplayManager.DisplayListener {
@@ -171,6 +193,8 @@ class ArcDeskService : Service() {
         }
         if (bridgeChanged) startBridge(newBridge)
         if (vnc == null || config != oldConfig) startVnc()
+        val newTrust = intent?.getStringExtra("sshTrust")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: emptySet()
+        if (term == null || config != oldConfig || newTrust != sshTrust) startTerminals(newTrust)
         intent?.getStringExtra("vncPointer")?.split(',')?.mapNotNull { it.trim().toIntOrNull() }?.takeIf { it.size == 2 }?.let { (x, y) ->
             vnc?.hosts?.forEach { it.placePointer(x, y) }
         }
@@ -180,6 +204,7 @@ class ArcDeskService : Service() {
         replayStep = newReplayStep
         if (newReplay != replayName || replaySamples == null) loadReplay(newReplay)
         update()
+        if (intent?.getBooleanExtra("termDump", false) == true) dumpTerminals()
         if (intent?.getBooleanExtra("digest", false) == true) {
             drawing?.sources?.forEach { it.stats.digest = null }
             drawing?.requestDigest()
@@ -212,7 +237,8 @@ class ArcDeskService : Service() {
             steering = steer
             val elapsed = { (SystemClock.elapsedRealtimeNanos() - started) / 1e9 }
             val hub = vnc
-            val external = { i: Int -> hub?.sourceFor(i) }
+            val terms = term
+            val external = { i: Int -> hub?.sourceFor(i) ?: terms?.sourceFor(i) }
             when {
                 live != null -> ScreensDrawer(
                     config, kind, still, view = { live.view() }, clock = if (still) ({ 0.0 }) else elapsed,
@@ -275,6 +301,32 @@ class ArcDeskService : Service() {
         vnc = VncHub(config).also { it.start() }
     }
 
+    /** Opens a terminal for each of the config's `ssh:<host>` screens (closing the previous ones). */
+    private fun startTerminals(trust: Set<String>) {
+        term?.close()
+        sshTrust = trust
+        sshAsked.clear()
+        val prompt = HostKeyPrompt { host, port, key, _ ->
+            (key.fingerprint in trust).also { if (!it) sshAsked += "$host:$port ${key.type} ${key.fingerprint}" }
+        }
+        val wanted = config.screens.any { Source.parse(it.source) is Source.Ssh }
+        val key = if (wanted) appKey() else null
+        term = TermHub(config, { h -> key?.let { sshKeys.auth(h.user, it.id) } }, knownHosts, prompt).also { it.start() }
+    }
+
+    private fun appKey(): SshKeyInfo? = sshKey ?: try {
+        (sshKeys.list().firstOrNull() ?: sshKeys.generate(SshKeyType.ED25519, "arcdesk")).also { sshKey = it }
+    } catch (e: Exception) {
+        lastError = "ssh key: ${e.javaClass.simpleName}: ${e.message}"
+        null
+    }
+
+    private fun dumpTerminals() {
+        term?.sessions?.forEach { (i, s) ->
+            runCatching { File(filesDir, "term-$i.txt").writeText(s.source.text().joinToString("\n") + "\n") }
+        }
+    }
+
     private fun replaySteering(): ReplaySteering? =
         replaySamples?.let { ReplaySteering(it, { config.poseSettings() }, replayStep.takeIf { s -> s >= 0 }) }
 
@@ -285,6 +337,8 @@ class ArcDeskService : Service() {
         bridge = null
         vnc?.close()
         vnc = null
+        term?.close()
+        term = null
         displays.unregisterDisplayListener(listener)
         dismiss()
         super.onDestroy()
@@ -406,6 +460,23 @@ class ArcDeskService : Service() {
                     )
                 }
             }
+            term?.let { hub ->
+                hub.notes.forEach { appendLine("termNote=${it.replace(' ', '_')}") }
+                sshKey?.let { appendLine("sshKeyType=${it.type} sshKey=${it.publicKey.split(' ').getOrElse(1) { "-" }} sshKeyFingerprint=${it.fingerprint}") }
+                sshAsked.forEach { appendLine("sshAsk=${it.replace(' ', ',')}") }
+                for ((id, h) in hub.hosts) appendLine("sshHost=$id state=${h.state.javaClass.simpleName}")
+                for ((i, t) in hub.sessions) {
+                    val src = t.source
+                    val g = src.grid
+                    appendLine(
+                        "term=$i host=${hub.hostOf(t)} open=${t.open} shells=${t.shells} grid=${src.term.cols}x${src.term.rows}" +
+                            " texture=${g.textureW}x${g.textureH} cell=${g.cellW}x${g.cellH} fontPx=${"%.1f".format(g.fontPx)}" +
+                            " fed=${src.fed} drawn=${src.drawnFed} draws=${src.draws} rowsDrawn=${src.rowsDrawn}" +
+                            " drawMs=${"%.1f".format(src.stats.updateNanos / 1e6)} layoutMs=${"%.1f".format(src.layoutNanos / 1e6)} waitMs=${"%.1f".format(src.stats.waitNanos / 1e6)} glyphs=${src.rasterized} atlasResets=${src.atlasResets}" +
+                            " title=${src.title.replace(' ', '_').ifEmpty { "-" }}" + (t.lastError?.let { " termError=${it.replace(' ', '_')}" } ?: ""),
+                    )
+                }
+            }
             appendLine("frames=${s.frames} fps=${"%.1f".format(s.fps)} maxIntervalMs=${"%.1f".format(s.maxIntervalMs)} surface=${s.width}x${s.height}")
             appendLine("render=${s.phase} initMs=${s.initMs} firstFrameMs=${s.firstFrameMs}")
             if (s.glRenderer.isNotEmpty()) appendLine("gl=${s.glRenderer}")
@@ -418,7 +489,7 @@ class ArcDeskService : Service() {
                 for (src in list) {
                     val st = src.stats
                     appendLine(
-                        "source ${src.label} ${if (src.external) "external" else "pixels"} ${src.width}x${src.height}" +
+                        "source ${src.label.replace(' ', '_')} ${when { src.external -> "external"; src is TermSource -> "terminal"; else -> "pixels" }} ${src.width}x${src.height}" +
                             " produced=${st.produced} uploads=${st.uploads} rects=${st.rects} mb=${"%.1f".format(st.bytes / 1e6)}" +
                             " updateMs=${st.updateNanos / 1_000_000} waitMs=${st.waitNanos / 1_000_000} deferred=${st.deferred}" +
                             " settled=${src.settled}" + (st.digest?.let { " digest=$it" } ?: "") + (st.cpuDigest?.let { " cpuDigest=$it" } ?: ""),
