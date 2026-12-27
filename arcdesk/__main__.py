@@ -349,8 +349,10 @@ def cmd_host(a) -> int:
         cfgmod.apply_preset(cfg, a.preset)
     if a.arrange:
         cfg.arrange = a.arrange
+    if a.port:
+        cfg.control_port = a.port
     from .host import run
-    return run(cfg, run_for=a.run_for, json_path=a.json)
+    return run(cfg, run_for=a.run_for, json_path=a.json, serve=not a.no_api)
 
 
 def cmd_init(a) -> int:
@@ -438,6 +440,8 @@ def main(argv=None) -> int:
     h.add_argument("--arrange", choices=["above", "below", "left", "right"], help="where the displays go on the desktop")
     h.add_argument("--json", help="write the layout (displays and where they float) to this file")
     h.add_argument("--run-for", type=float, default=0.0, help="put the displays back after N seconds")
+    h.add_argument("--port", type=int, help="port of the layout API, GET /api/host (default: the control port, 7700)")
+    h.add_argument("--no-api", action="store_true", help="don't serve the layout")
     h.set_defaults(fn=cmd_host)
 
     i = sub.add_parser("init", help="write a default config file")

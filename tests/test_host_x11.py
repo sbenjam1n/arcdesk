@@ -16,6 +16,8 @@ import signal
 import subprocess
 import sys
 import time
+import urllib.error
+import urllib.request
 
 import pytest
 
@@ -112,10 +114,22 @@ def test_triple_is_made_and_put_back_after_the_run(x, tmp_path):
     assert lay["platform"] == "x11"
     assert [(d["name"], d["display"], d["x"], d["yaw"]) for d in lay["displays"]] == [
         ("Left", "ArcDesk-1", 1920, -38), ("Center", "ArcDesk-2", 3840, 0), ("Right", "ArcDesk-3", 5760, 38)]
+    # the same layout from the API the phone reads through its tunnel (11.2)
+    for _ in range(50):
+        try:
+            with urllib.request.urlopen("http://127.0.0.1:7700/api/host", timeout=2) as r:
+                assert json.loads(r.read()) == lay
+            break
+        except urllib.error.URLError:
+            time.sleep(0.1)
+    else:
+        raise AssertionError("GET /api/host did not answer")
     out, _ = p.communicate(timeout=15)
     assert p.returncode == 0, out
     assert "displays put back" in out
     assert_put_back(x)
+    with pytest.raises(urllib.error.URLError):           # the API went with the displays
+        urllib.request.urlopen("http://127.0.0.1:7700/api/host", timeout=2)
 
 
 @pytest.mark.parametrize("sig", [signal.SIGTERM, signal.SIGINT])

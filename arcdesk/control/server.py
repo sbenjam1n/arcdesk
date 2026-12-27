@@ -6,9 +6,13 @@
   POST /api/config             partial config to apply live (JSON)
   POST /api/action/<name>      recenter | mode | toggle | zoom_in | zoom_out | closer | farther | save | quit
   POST /api/preset/<name>      single | big | ultrawide | triple | stack | mirror | test
+  GET  /api/host               while `arcdesk host` runs: its displays, VNC ports and layout
 
 POSTs must carry the header `X-ArcDesk: 1` (blocks drive-by requests from web
-pages) and the Host header must be local (blocks DNS rebinding).
+pages) and the Host header must be local (blocks DNS rebinding). The server
+listens on this machine only; the phone reaches /api/host through its SSH
+tunnel (Mode D). `arcdesk host` serves only the GETs: it has no panel and takes
+no actions.
 """
 from __future__ import annotations
 
@@ -39,7 +43,9 @@ class ControlServer:
         log.info("control panel: %s", self.url)
 
     def stop(self) -> None:
-        self.httpd.shutdown()
+        if self.thread.is_alive():          # shutdown() waits for serve_forever, so only once it runs
+            self.httpd.shutdown()
+        self.httpd.server_close()
 
     def _make_handler(self):
         app = self.app
@@ -65,7 +71,12 @@ class ControlServer:
             def do_GET(self):
                 if not self._host_ok():
                     return self._send(403, {"error": "bad host"})
+                if self.path == "/api/host":
+                    layout = getattr(app, "host_layout", None)
+                    return self._send(200, layout()) if layout else self._send(404, {"error": "not hosting"})
                 if self.path in ("/", "/index.html"):
+                    if not hasattr(app, "post"):
+                        return self._send(404, {"error": "no panel while hosting"})
                     return self._send(200, PANEL.read_bytes(), "text/html; charset=utf-8")
                 if self.path == "/api/status":
                     return self._send(200, app.status())
@@ -78,6 +89,8 @@ class ControlServer:
             def do_POST(self):
                 if not self._host_ok() or self.headers.get("X-ArcDesk") != "1":
                     return self._send(403, {"error": "forbidden"})
+                if not hasattr(app, "post"):
+                    return self._send(405, {"error": "no actions while hosting"})
                 n = int(self.headers.get("Content-Length") or 0)
                 raw = self.rfile.read(n) if n else b""
                 try:

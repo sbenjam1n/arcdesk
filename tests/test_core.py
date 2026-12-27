@@ -2,7 +2,6 @@
 import json
 import math
 from pathlib import Path
-import threading
 import time
 import urllib.request
 
@@ -331,9 +330,13 @@ def test_control_server_security_and_actions():
     app = _FakeApp()
     srv = ControlServer(app, "127.0.0.1", 0)
     port = srv.httpd.server_address[1]
-    threading.Thread(target=srv.httpd.serve_forever, daemon=True).start()
+    srv.start()
     base = f"http://127.0.0.1:{port}"
     assert json.loads(urllib.request.urlopen(base + "/api/status").read()) == {"ok": True}
+    # not hosting: no layout
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(base + "/api/host")
+    assert e.value.code == 404
     # POST without the custom header is refused (blocks drive-by form posts)
     req = urllib.request.Request(base + "/api/action/recenter", data=b"{}", method="POST")
     with pytest.raises(urllib.error.HTTPError) as e:
@@ -348,6 +351,46 @@ def test_control_server_security_and_actions():
     with pytest.raises(urllib.error.HTTPError):
         urllib.request.urlopen(req)
     srv.stop()
+
+
+def test_host_api_security():
+    """GET /api/host while hosting (Android plan 11.2): local only, read-only, no panel."""
+    from arcdesk.control.server import ControlServer
+    from arcdesk.host import HostApi
+    api = HostApi(C.apply_preset(C.Config(), "triple"))
+    api.layout = {"platform": "x11", "displays": [{"name": "Left", "x": 1920, "vnc_port": None}]}
+    srv = ControlServer(api, "127.0.0.1", 0)
+    assert srv.httpd.server_address[0] == "127.0.0.1"         # this machine only (the default control_host)
+    assert C.Config().control_host == "127.0.0.1"
+    srv.start()
+    base = f"http://127.0.0.1:{srv.httpd.server_address[1]}"
+    try:
+        with urllib.request.urlopen(base + "/api/host") as r:
+            assert json.loads(r.read()) == api.layout
+            assert r.headers.get("Access-Control-Allow-Origin") is None      # no page elsewhere may read it
+            assert r.headers.get("Cache-Control") == "no-store"
+        assert json.loads(urllib.request.urlopen(base + "/api/status").read()) == {"hosting": True, "displays": 1}
+        # DNS rebinding: a foreign Host header is refused, for the layout too
+        for path in ("/api/host", "/api/status", "/api/config"):
+            req = urllib.request.Request(base + path, headers={"Host": "evil.example:80"})
+            with pytest.raises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(req)
+            assert e.value.code == 403
+        # no panel, and no actions even with the header
+        with pytest.raises(urllib.error.HTTPError) as e:
+            urllib.request.urlopen(base + "/")
+        assert e.value.code == 404
+        for path in ("/api/action/quit", "/api/config", "/api/preset/single"):
+            req = urllib.request.Request(base + path, data=b"{}", method="POST", headers={"X-ArcDesk": "1"})
+            with pytest.raises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(req)
+            assert e.value.code == 405
+            req = urllib.request.Request(base + path, data=b"{}", method="POST")
+            with pytest.raises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(req)
+            assert e.value.code == 403
+    finally:
+        srv.stop()
 
 
 # ------------------------------------------------------------- axis calibration

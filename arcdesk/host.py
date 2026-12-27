@@ -42,6 +42,7 @@ def layout(screens: list[ScreenConfig], made: dict, platform: str) -> dict:
             "x": x, "y": y, "w": w, "h": h, "width_px": sc.width_px, "height_px": sc.height_px,
             "yaw": sc.yaw, "pitch": sc.pitch, "distance": sc.distance, "width": sc.width,
             "curvature": sc.curvature,
+            "vnc_port": None,          # not served yet: a VNC server for each display comes with 11.3 and 11.4
         })
     return {"platform": platform, "displays": out}
 
@@ -54,7 +55,22 @@ def describe(lay: dict) -> list[str]:
     return lines
 
 
-def run(cfg: Config, run_for: float = 0.0, json_path: str | None = None, displays=None) -> int:
+class HostApi:
+    """What the control server serves while hosting (11.2): GET /api/host, /api/status and
+    /api/config; no panel, no actions (it has no `post`)."""
+
+    def __init__(self, cfg: Config):
+        self.cfg = cfg
+        self.layout: dict | None = None
+
+    def host_layout(self) -> dict:
+        return self.layout or {"platform": None, "displays": []}
+
+    def status(self) -> dict:
+        return {"hosting": self.layout is not None, "displays": len(self.host_layout()["displays"])}
+
+
+def run(cfg: Config, run_for: float = 0.0, json_path: str | None = None, displays=None, serve: bool = True) -> int:
     screens = [s for s in cfg.screens if s.source == "virtual"]
     if not screens:
         print("no virtual screens to host: use --preset (e.g. triple) or screens with \"source\": \"virtual\"",
@@ -74,6 +90,16 @@ def run(cfg: Config, run_for: float = 0.0, json_path: str | None = None, display
     for sig in (signal.SIGINT, signal.SIGTERM, getattr(signal, "SIGHUP", None)):
         if sig is not None:
             old[sig] = signal.signal(sig, on_signal)
+    api, server = HostApi(cfg), None
+    if serve:
+        from .control.server import ControlServer
+        try:
+            # first, so that a busy port changes nothing
+            server = ControlServer(api, cfg.control_host, cfg.control_port)
+        except OSError as e:
+            print(f"arcdesk host: the API can't listen on {cfg.control_host}:{cfg.control_port} ({e}); "
+                  "use --port, or --no-api", file=sys.stderr)
+            return 1
     d = displays or platform_displays(cfg)
     try:
         try:
@@ -82,6 +108,10 @@ def run(cfg: Config, run_for: float = 0.0, json_path: str | None = None, display
             print(f"arcdesk host: {e}", file=sys.stderr)
             return 1
         lay = layout(screens, made, "macos" if sys.platform == "darwin" else "x11")
+        api.layout = lay
+        if server:
+            server.start()
+            print(f"layout for the phone: {server.url}api/host (this machine only; the phone uses its SSH tunnel)")
         for ln in describe(lay):
             print(ln)
         if json_path:
@@ -93,6 +123,8 @@ def run(cfg: Config, run_for: float = 0.0, json_path: str | None = None, display
                 break
         return 0
     finally:
+        if server:
+            server.stop()
         d.close()
         for sig, h in old.items():
             signal.signal(sig, h)

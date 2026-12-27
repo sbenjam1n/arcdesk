@@ -3,6 +3,7 @@ displays are always put back. tests/test_host_x11.py makes real ones on an X ser
 import json
 import os
 import signal
+import socket
 import threading
 
 from arcdesk import config as C
@@ -35,7 +36,7 @@ def triple():
 def test_layout_has_the_displays_and_where_they_float(tmp_path):
     d = FakeDisplays()
     out = tmp_path / "host.json"
-    assert host.run(triple(), run_for=0.3, json_path=str(out), displays=d) == 0
+    assert host.run(triple(), run_for=0.3, json_path=str(out), displays=d, serve=False) == 0
     assert d.closed == 1
     lay = json.loads(out.read_text())
     assert [x["name"] for x in lay["displays"]] == ["Left", "Center", "Right"]
@@ -49,15 +50,29 @@ def test_a_signal_puts_the_displays_back():
     # sent once the displays are made, so the host's own handler is in place
     d = FakeDisplays(on_create=lambda: threading.Timer(0.3, lambda: os.kill(os.getpid(), signal.SIGTERM)).start())
     before = signal.getsignal(signal.SIGTERM)
-    assert host.run(triple(), displays=d) == 0
+    assert host.run(triple(), displays=d, serve=False) == 0
     assert d.closed == 1
     assert signal.getsignal(signal.SIGTERM) is before       # the old handler is back
 
 
 def test_failures_change_nothing():
     d = FakeDisplays(fail="the desktop can't grow")
-    assert host.run(triple(), run_for=5, displays=d) == 1
+    assert host.run(triple(), run_for=5, displays=d, serve=False) == 1
     assert d.closed == 1
     d = FakeDisplays()
-    assert host.run(C.apply_preset(C.Config(), "test"), displays=d) == 2       # no virtual screens
+    assert host.run(C.apply_preset(C.Config(), "test"), displays=d, serve=False) == 2       # no virtual screens
     assert d.made is None
+
+
+def test_a_busy_api_port_changes_nothing():
+    busy = socket.socket()
+    busy.bind(("127.0.0.1", 0))
+    busy.listen()
+    cfg = triple()
+    cfg.control_port = busy.getsockname()[1]
+    d = FakeDisplays()
+    try:
+        assert host.run(cfg, run_for=5, displays=d) == 1
+    finally:
+        busy.close()
+    assert d.made is None and d.closed == 0
