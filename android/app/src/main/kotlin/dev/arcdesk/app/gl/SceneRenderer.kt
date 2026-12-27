@@ -1,6 +1,8 @@
 package dev.arcdesk.app.gl
 
 import android.opengl.GLES30
+import dev.arcdesk.app.source.ScreenSource
+import dev.arcdesk.app.source.UploadBudget
 import dev.arcdesk.core.Config
 import dev.arcdesk.core.Geometry
 import dev.arcdesk.core.Mat4
@@ -26,10 +28,11 @@ data class Hud(
  * `draw`, `_draw_scene`, `_draw_hud`), execution plan 5.2. The same config gives the same picture:
  * curved meshes from the core's [Geometry], placement from [ScreenConfig.model], the projection
  * from the diagonal field of view, far screens first, the stereo side-by-side path when the
- * display is 3840×1080, and the HUD. GL thread only.
+ * display is 3840×1080, and the HUD. Screens show [ScreenSource]s: 2D textures and external
+ * ones, each through its own build of the screen shader (5.3). GL thread only.
  */
 class SceneRenderer(var config: Config) {
-    private class ScreenView(val cfg: ScreenConfig, val source: GlSource) {
+    private class ScreenView(val cfg: ScreenConfig, val source: ScreenSource) {
         var mesh: StripMesh? = null
         var key: List<Double>? = null
 
@@ -49,33 +52,48 @@ class SceneRenderer(var config: Config) {
         }
     }
 
-    private var screenProg = 0
+    /** The screen shader built for one kind of texture. */
+    private class ScreenProgram(external: Boolean) {
+        val id = Gl.program(Shaders.SCREEN_VS, Shaders.screenFs(external))
+        val u = Uniforms(id)
+
+        init {
+            GLES30.glUseProgram(id)
+            GLES30.glUniform1i(u["u_tex"], 0)
+            GLES30.glUniform1i(u["u_cursor"], 2)
+        }
+    }
+
+    private var textureProg: ScreenProgram? = null
+    private var externalProg: ScreenProgram? = null
     private var flatProg = 0
-    private lateinit var u: Uniforms
     private lateinit var uf: Uniforms
     private var quad: StripMesh? = null
     private val screens = mutableListOf<ScreenView>()
     var hidden = false
+    /** How long each frame may spend uploading content; sources take turns going first. */
+    val budget = UploadBudget()
+    private var firstSource = 0
 
     fun init() {
-        screenProg = Gl.program(Shaders.SCREEN_VS, Shaders.SCREEN_FS)
-        u = Uniforms(screenProg)
+        textureProg = ScreenProgram(external = false)
         flatProg = Gl.program(Shaders.FLAT_VS, Shaders.FLAT_FS)
         uf = Uniforms(flatProg)
         quad = StripMesh(floatArrayOf(0f, 0f, 1f, 0f, 0f, 1f, 1f, 1f), 2, listOf(0 to 2))
-        GLES30.glUseProgram(screenProg)
-        GLES30.glUniform1i(u["u_tex"], 0)
-        GLES30.glUniform1i(u["u_cursor"], 2)
         GLES30.glDisable(GLES30.GL_DEPTH_TEST)
         GLES30.glEnable(GLES30.GL_BLEND)
         GLES30.glBlendFunc(GLES30.GL_ONE, GLES30.GL_ONE_MINUS_SRC_ALPHA)
     }
 
-    /** Replaces the screens; sources get [GlSource.glInit] here. */
-    fun setScreens(pairs: List<Pair<ScreenConfig, GlSource>>) {
+    /**
+     * Replaces the screens. Sources are attached here and detached when replaced or released; the
+     * caller owns them otherwise (closing them stops their producers).
+     */
+    fun setScreens(pairs: List<Pair<ScreenConfig, ScreenSource>>) {
         releaseScreens()
         for ((cfg, src) in pairs) {
-            if (src.texture == 0) src.glInit()
+            if (src.external && externalProg == null) externalProg = ScreenProgram(external = true)  // only when needed
+            src.attach()
             screens.add(ScreenView(cfg, src))
         }
     }
@@ -88,13 +106,16 @@ class SceneRenderer(var config: Config) {
         GLES30.glViewport(0, 0, width, height)
         GLES30.glClearColor(0f, 0f, 0f, 1f)
         GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
-        for (sv in screens) {
+        budget.beginFrame()
+        for (i in screens.indices) {
+            val sv = screens[(firstSource + i) % screens.size]
             try {
-                sv.source.update()
+                sv.source.update(budget)
             } catch (e: RuntimeException) {         // a broken source must not stop the renderer
                 android.util.Log.w("ArcDesk", "source update failed", e)
             }
         }
+        if (screens.isNotEmpty()) firstSource = (firstSource + 1) % screens.size
         if (!hidden) {
             val v = view.conj().toMat4()
             if (config.stereo && width >= 2.5 * height) {      // glasses in 3840×1080 side-by-side mode
@@ -115,21 +136,25 @@ class SceneRenderer(var config: Config) {
     private fun drawScene(view: Mat4, aspect: Double) {
         val vfov = fovFromDiagonal(config.fovDiagonal, aspect).second
         val pv = Mat4.perspective(rad(vfov), aspect, 0.05, 200.0) * view
-        GLES30.glUseProgram(screenProg)
-        GLES30.glUniform1f(u["u_sharpen"], config.sharpen.toFloat())
         for (sv in screens.filter { it.cfg.enabled }.sortedBy { -it.cfg.distance }) {
             val src = sv.source
-            if (src.texture == 0) continue
+            if (src.texture == 0 || src.width == 0) continue
+            val prog = (if (src.external) externalProg else textureProg) ?: continue
+            val u = prog.u
+            GLES30.glUseProgram(prog.id)
+            GLES30.glUniform1f(u["u_sharpen"], config.sharpen.toFloat())
+            if (src.external) GLES30.glUniformMatrix4fv(u["u_texm"], 1, false, src.texMatrix, 0)
             sv.ensureMesh()
             GLES30.glUniformMatrix4fv(u["u_mvp"], 1, false, (pv * sv.cfg.model()).toColumnMajor(), 0)
             GLES30.glActiveTexture(GLES30.GL_TEXTURE0)
-            GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, src.texture)
+            GLES30.glBindTexture(src.target, src.texture)
             GLES30.glUniform2f(u["u_size"], src.width.toFloat(), src.height.toFloat())
             GLES30.glUniform1f(u["u_opacity"], sv.cfg.opacity.toFloat())
             GLES30.glUniform1f(u["u_bright"], 1f)
             GLES30.glUniform1i(u["u_swap_rb"], if (src.swapRb) 1 else 0)
             GLES30.glUniform1i(u["u_has_cursor"], 0)      // the local cursor comes with VNC (5.6)
             sv.mesh?.draw()
+            GLES30.glBindTexture(src.target, 0)
         }
     }
 
@@ -170,7 +195,7 @@ class SceneRenderer(var config: Config) {
     private fun releaseScreens() {
         for (sv in screens) {
             sv.mesh?.delete()
-            sv.source.release()
+            sv.source.detach()
         }
         screens.clear()
     }
@@ -179,9 +204,11 @@ class SceneRenderer(var config: Config) {
         releaseScreens()
         quad?.delete()
         quad = null
-        if (screenProg != 0) GLES30.glDeleteProgram(screenProg)
+        textureProg?.let { GLES30.glDeleteProgram(it.id) }
+        externalProg?.let { GLES30.glDeleteProgram(it.id) }
         if (flatProg != 0) GLES30.glDeleteProgram(flatProg)
-        screenProg = 0
+        textureProg = null
+        externalProg = null
         flatProg = 0
     }
 }

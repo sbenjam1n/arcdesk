@@ -24,6 +24,11 @@ class FrameStats {
     @Volatile var height = 0; internal set
     @Volatile var glRenderer = ""; internal set
     @Volatile var error: String? = null; internal set
+    /** Where the thread is: egl, init, first-frame, drawing, stopped. For diagnosing a device. */
+    @Volatile var phase = "starting"; internal set
+    /** Milliseconds the drawer's init and the first frame took. */
+    @Volatile var initMs = 0L; internal set
+    @Volatile var firstFrameMs = 0L; internal set
 }
 
 /**
@@ -61,11 +66,17 @@ class GlRenderThread(
     override fun run() {
         Looper.prepare()
         try {
+            stats.phase = "egl"
             initEgl()
+            stats.phase = "init"
+            val t0 = SystemClock.elapsedRealtime()
             drawer.init()
+            stats.initMs = SystemClock.elapsedRealtime() - t0
             drawerReady = true
+            stats.phase = "first-frame"
         } catch (e: RuntimeException) {
             stats.error = e.message
+            stats.phase = "stopped"
             releaseEgl()
             return
         }
@@ -82,6 +93,7 @@ class GlRenderThread(
         Looper.loop()
         choreographer.removeFrameCallback(callback)
         releaseEgl()
+        stats.phase = "stopped"
     }
 
     private fun initEgl() {
@@ -115,8 +127,10 @@ class GlRenderThread(
         if (w <= 0 || h <= 0) return
         stats.width = w
         stats.height = h
+        val t0 = if (stats.frames == 0L) SystemClock.elapsedRealtime() else 0L
         try {
             drawer.draw(w, h)
+            if (t0 != 0L) GLES30.glFinish()
         } catch (e: RuntimeException) {
             stats.error = "draw: ${e.message}"
             running = false
@@ -128,6 +142,10 @@ class GlRenderThread(
             running = false
             Looper.myLooper()?.quit()
             return
+        }
+        if (t0 != 0L) {
+            stats.firstFrameMs = SystemClock.elapsedRealtime() - t0
+            stats.phase = "drawing"
         }
         countFrame(SystemClock.elapsedRealtimeNanos())
     }

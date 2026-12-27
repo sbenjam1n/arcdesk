@@ -1,9 +1,9 @@
 # ArcDesk for Android: Implementation Index
 
-Index Version: 1.12
+Index Version: 1.13
 Created: 2026-12-14
-Updated: 2026-12-26
-Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6).
+Updated: 2026-12-27
+Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6).
 Scope: an Android app that turns display glasses connected to a phone into a workspace of floating, head-anchored screens. Remote desktops over VNC are a first-class screen source.
 
 ---
@@ -266,6 +266,8 @@ Port these from `arcdesk/devices/rayneo.py` and `arcdesk/devices/xreal.py`:
   - stereo views offset by `ipd_mm`.
 - **[v1.12]** Ported (execution plan 5.2). The shader is the same maths in GLSL ES 3.00, sampling 2D textures only, because GLES has no rectangle textures. On the emulator its frames match desktop ArcDesk's offscreen frames: mean difference 0.15 of 255 and 48.8 dB for one screen. Stereo, curved and HUD scenes agree too (`compare-render.py`). The comparison found a desktop bug: HUD quads read vertices past their buffer. It is fixed.
 
+- **[v1.13]** Built in execution plan 5.3, narrower than the sketch. `attach`, `update(budget)`, `detach` and `close`, with size, texture target, red/blue swap, texture transform and counters. `state`, `surfaces`, `requestSize` and `input` come with the VNC source (5.6).
+
 ### Frame pacing (risk R2)
 
 - `Choreographer` has historically followed the *default* display's vsync. That is the same trap as macOS, where buffer swaps followed the main display and held 120 Hz glasses to an uneven 60.
@@ -276,6 +278,12 @@ Port these from `arcdesk/devices/rayneo.py` and `arcdesk/devices/xreal.py`:
 
 - **Zero-copy (`SurfaceTexture` or `HardwareBuffer` bound as `GL_TEXTURE_EXTERNAL_OES`):** MediaCodec video, `MediaProjection` mirror, app-owned virtual displays (web screens), Shizuku virtual displays.
 - **Dirty-rect upload (`glTexSubImage2D`, via PBOs for asynchronous upload):** VNC and the terminal.
+- **[v1.13]** Both paths are built (execution plan 5.3).
+  - Dirty rectangles are packed into a three-PBO ring, so only changed pixels are mapped and copied. Android's Java bindings lack the PBO-offset `glTexSubImage2D`, so blocks are row-aligned and reached with `UNPACK_SKIP_ROWS`.
+  - Many scattered changes merge on a grid, not into one bounding box.
+  - A per-frame upload budget (4 ms, the cost per byte measured on the device) defers what doesn't fit, so content can lag but frames don't.
+  - On the emulator, three screens of random rectangles uploading 263 MB/s hold 60 fps. External textures (`SurfaceTexture`) are sampled through their transform, with no copy.
+  - Both paths match desktop ArcDesk's frames exactly on the emulator's host GPU.
 
 ### Later
 
@@ -370,6 +378,7 @@ Each remote monitor should become its own floating screen, placed to match the r
 1. A socket reader coroutine parses messages.
 2. Decoder workers produce dirty rectangles into a staging buffer.
 3. The render thread uploads them with `glTexSubImage2D`, through PBO ring buffers.
+   - **[v1.13]** Built, within a per-frame budget (section 6). When the budget defers changes, the next FramebufferUpdateRequest should wait until the texture has caught up. That way a busy screen slows the server instead of piling up changes.
 4. Use ContinuousUpdates where supported; otherwise send incremental FramebufferUpdateRequests, keeping one outstanding.
 5. Fence measures round-trip time. Adaptive quality switches between ZRLE (text), Tight with JPEG (motion) and the JPEG quality level, based on measured bandwidth and how much of the screen is changing.
 6. Status shows update rate, bandwidth and round-trip time per connection.
@@ -653,6 +662,10 @@ All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
 | Terminal | 120 Hz scrolling with glyph-atlas text |
 | Battery | ≥ 2 h with glasses powered and one VNC host [target; measure in S6] |
 | Thermal | sustained use without throttling below 60 Hz; offer a 60 Hz cap and lower VNC quality on battery saver |
+
+- **[v1.13]** First measurement, on the emulator (Mac GPU): three 1080p screens of random rectangles, the stand-in for "three 1080p remote screens", hold 60 fps.
+  - The uploads have a 4 ms budget per frame; the emulator uploads about 716 MB/s.
+  - The phone's numbers come from `source-fps.py` on the XP8. [VERIFY at 120 Hz in S2: the budget may need to be a share of the frame interval.]
 
 ## 20. Phased Plan
 
@@ -1079,6 +1092,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-27 | 1.13 | Sections 4, 6, 8.6, 19: source framework built (execution plan 5.3): packed PBO-ring uploads, grid merging, per-frame upload budget, external textures; VNC backpressure note; first frame-rate measurement under upload load. |
 | 2026-12-26 | 1.12 | Section 6: renderer ported and checked frame for frame against the desktop (execution plan 5.2); desktop HUD vertex-count bug noted; display-resize behaviour of `Presentation` on the emulator. |
 | 2026-12-26 | 1.11 | S10 done: a `Presentation` from a foreground service draws on an emulator secondary display, no overlay permission (sections 6, 24.2). First phone recorded: Sonim XP8 with DisplayPort Alt Mode (sections 3, 25.6). Screen-off finding on the emulator (section 16). |
 | 2026-12-25 | 1.10 | VNC-31 done (x11vnc `-clip` and wayvnc on headless Sway added to the Docker matrix); VNC-01/02 checklist item done; R§9 x11vnc `-clip` and wayvnc multi-output verified. |

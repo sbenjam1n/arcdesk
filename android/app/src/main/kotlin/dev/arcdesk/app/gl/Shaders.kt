@@ -4,7 +4,8 @@ package dev.arcdesk.app.gl
  * GLSL ES 3.00 ports of the desktop shaders (`arcdesk/render/gl.py`). The screen shader is the
  * same maths: footprint-adaptive supersampling (crisp text at any size), an optional unsharp mask
  * when the screen is minified, an anti-aliased border, and an optional software cursor. GLES has
- * no rectangle textures, so sources are always 2D textures sampled at pixel / size.
+ * no rectangle textures, so sources are 2D textures sampled at pixel / size, or external textures
+ * (a SurfaceTexture's frames, execution plan 5.3) sampled through the SurfaceTexture's transform.
  */
 object Shaders {
     const val SCREEN_VS = """#version 300 es
@@ -18,11 +19,23 @@ void main() {
 }
 """
 
-    const val SCREEN_FS = """#version 300 es
+    /** The screen shader for 2D textures, or with [external] for `GL_TEXTURE_EXTERNAL_OES` ones. */
+    fun screenFs(external: Boolean): String = SCREEN_FS
+        .replace("//EXTENSION", if (external) "#extension GL_OES_EGL_image_external_essl3 : require" else "")
+        .replace("//SAMPLER", if (external) "uniform samplerExternalOES u_tex;" else "uniform sampler2D u_tex;")
+        .replace(
+            "//LOOKUP",
+            // the mesh's v runs down from the top; a SurfaceTexture's transform takes GL's t, which runs up
+            if (external) "texture(u_tex, (u_texm * vec4(uv.x, 1.0 - uv.y, 0.0, 1.0)).xy)" else "texture(u_tex, uv)",
+        )
+
+    private const val SCREEN_FS = """#version 300 es
+//EXTENSION
 precision highp float;
 in vec2 v_uv;
 out vec4 frag;
-uniform sampler2D u_tex;
+//SAMPLER
+uniform mat4 u_texm;           // external textures: the SurfaceTexture's transform
 uniform vec2 u_size;           // source size in pixels
 uniform float u_opacity;
 uniform float u_sharpen;
@@ -32,8 +45,10 @@ uniform sampler2D u_cursor;
 uniform vec4 u_cursor_rect;    // x, y, w, h in source pixels
 uniform int u_swap_rb;
 
+vec4 lookup(vec2 uv) { return //LOOKUP; }
+
 vec4 tap(vec2 px) {            // px: position in source pixels
-    vec4 c = texture(u_tex, px / u_size);
+    vec4 c = lookup(px / u_size);
     if (u_has_cursor == 1) {
         vec2 q = (px - u_cursor_rect.xy) / u_cursor_rect.zw;
         if (q.x >= 0.0 && q.y >= 0.0 && q.x <= 1.0 && q.y <= 1.0) {

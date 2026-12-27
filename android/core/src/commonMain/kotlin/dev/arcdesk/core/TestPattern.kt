@@ -69,14 +69,23 @@ object TestPattern {
     /** The pattern for a [w]×[h] screen named [label]. */
     fun make(w: Int, h: Int, label: String = "ARCDESK"): ByteArray {
         val img = Img(w, h)
-        // dark blue gradient background, then a grid every 120 px (numpy: float maths, truncated to uint8)
-        for (y in 0 until h) for (x in 0 until w) {
-            val o = (y * w + x) * 4
-            img.px[o] = 18
-            img.px[o + 1] = (24.0 + (30 * y).toDouble() / h).toInt().toByte()
-            img.px[o + 2] = (48.0 + (60 * x).toDouble() / w).toInt().toByte()
-            img.px[o + 3] = 255.toByte()
-            if (x % 120 == 0 || y % 120 == 0) img.set(x, y, 70, 90, 120)
+        // dark blue gradient background, then a grid every 120 px (numpy: float maths, truncated to
+        // uint8). Green depends only on the row and blue only on the column: work them out once.
+        val green = ByteArray(h) { y -> (24.0 + (30 * y).toDouble() / h).toInt().toByte() }
+        val blue = ByteArray(w) { x -> (48.0 + (60 * x).toDouble() / w).toInt().toByte() }
+        val px = img.px
+        for (y in 0 until h) {
+            val gridRow = y % 120 == 0
+            var o = y * w * 4
+            for (x in 0 until w) {
+                if (gridRow || x % 120 == 0) {
+                    px[o] = 70; px[o + 1] = 90; px[o + 2] = 120
+                } else {
+                    px[o] = 18; px[o + 1] = green[y]; px[o + 2] = blue[x]
+                }
+                px[o + 3] = -1                                  // 255
+                o += 4
+            }
         }
         // border
         img.fill(0, 0, w, 4, 255, 255, 255)

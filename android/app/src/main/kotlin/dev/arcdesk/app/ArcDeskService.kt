@@ -25,6 +25,7 @@ import dev.arcdesk.app.gl.FrameStats
 import dev.arcdesk.app.gl.Hud
 import dev.arcdesk.app.gl.SolidColourDrawer
 import dev.arcdesk.app.gl.TestSceneDrawer
+import dev.arcdesk.app.gl.TestSource
 import dev.arcdesk.core.Config
 import dev.arcdesk.core.Quat
 import java.io.File
@@ -35,9 +36,9 @@ import java.io.PrintWriter
  * Keeps the glasses drawing while the phone UI is closed (execution plan 5.1, R§16). It finds the
  * glasses' display, shows a [GlassesPresentation] on it, and follows displays coming and going.
  * It draws the config's screens (`files/config.json`, the desktop's format; defaults without it)
- * with the test pattern until real sources exist (5.2). Start extras: `scene` = `pattern` (default)
- * or `colour` (5.1's solid colour), `still` = true to stop the pattern's marker at t = 0, and `hud`
- * to show the overlay without head tracking, e.g. `lost,following,calibrating=0.5,flash` (tests).
+ * with synthetic sources until real ones exist (5.2, 5.3). Start extras: `scene` = `pattern`
+ * (default), `pieces`, `random` or `surface` (see [TestSource]) or `colour` (5.1's solid colour);
+ * `still` = true to stop the pattern's marker at t = 0; and `hud` to show the overlay without head tracking, e.g. `lost,following,calibrating=0.5,flash` (tests).
  * Foreground service type `connectedDevice`: the glasses are a USB device, and the screens come
  * over the network. `adb shell dumpsys activity service dev.arcdesk.app/.ArcDeskService` prints
  * [statusText], which the emulator and phone checks read.
@@ -86,6 +87,8 @@ class ArcDeskService : Service() {
     private var shownMode: DisplayMode? = null
     @Volatile private var lastError: String? = null
     private var scene = "pattern"
+    /** The drawer the render thread has now, for the sources' status. */
+    @Volatile private var drawing: FrameDrawer? = null
     private var still = false
     private var hudSpec = ""
     private var config = Config()
@@ -154,9 +157,11 @@ class ArcDeskService : Service() {
         else -> {
             val clock: () -> Double = if (still) ({ 0.0 }) else ({ (SystemClock.elapsedRealtimeNanos() - started) / 1e9 })
             val hud = parseHud(hudSpec)
-            TestSceneDrawer(config, view = { Quat.IDENTITY }, clock = clock, hud = { hud })   // head tracking steers it in 5.4
+            val kind = TestSceneDrawer.parseKind(scene) ?: TestSource.PATTERN
+            // head tracking steers it in 5.4
+            TestSceneDrawer(config, kind, still, view = { Quat.IDENTITY }, clock = clock, hud = { hud })
         }
-    }
+    }.also { drawing = it }
 
     override fun onBind(intent: Intent?): IBinder = binder
 
@@ -236,8 +241,23 @@ class ArcDeskService : Service() {
             appendLine("scene=$scene still=$still hud=${hudSpec.ifEmpty { "-" }} screens=${config.screens.size} stereo=${config.stereo}")
             appendLine("config=$configNote")
             appendLine("frames=${s.frames} fps=${"%.1f".format(s.fps)} maxIntervalMs=${"%.1f".format(s.maxIntervalMs)} surface=${s.width}x${s.height}")
+            appendLine("render=${s.phase} initMs=${s.initMs} firstFrameMs=${s.firstFrameMs}")
             if (s.glRenderer.isNotEmpty()) appendLine("gl=${s.glRenderer}")
             s.error?.let { appendLine("glError=$it") }
+            drawing?.sources?.let { list ->
+                if (list.isNotEmpty()) appendLine("sources=${list.size} settled=${list.count { it.settled }}")
+                drawing?.budget?.let {
+                    appendLine("uploadBudgetMs=${it.frameNanos / 1e6} uploadMBps=${"%.0f".format(1000 / it.nanosPerByte)}")
+                }
+                for (src in list) {
+                    val st = src.stats
+                    appendLine(
+                        "source ${src.label} ${if (src.external) "external" else "pixels"} ${src.width}x${src.height}" +
+                            " produced=${st.produced} uploads=${st.uploads} rects=${st.rects} mb=${"%.1f".format(st.bytes / 1e6)}" +
+                            " updateMs=${st.updateNanos / 1_000_000} waitMs=${st.waitNanos / 1_000_000} deferred=${st.deferred}",
+                    )
+                }
+            }
         } else {
             appendLine("presentation=none")
         }

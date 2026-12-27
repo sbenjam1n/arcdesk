@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Execution plan 5.2: the Android renderer against the desktop renderer, frame for frame.
+"""Execution plans 5.2 and 5.3: the Android renderer against the desktop renderer, frame for frame.
 
 For each case, the same config is rendered twice with the test pattern, the head looking straight
 ahead and the pattern's marker held at t = 0:
@@ -7,8 +7,11 @@ ahead and the pattern's marker held at t = 0:
     run-as, the app is started with `still`, and the external display is screenshotted;
   - on this machine, by desktop ArcDesk's renderer offscreen, at the same size.
 The Kotlin test pattern is byte for byte the desktop one (TestPatternTest), so what differs is
-only the renderers: geometry, projection, the screen shader and the GPU. The frames, a diff image
-and the numbers go to --out.
+only the renderers: geometry, projection, the screen shader and the GPU. On the device the pattern
+reaches the GPU by one of the source framework's paths (the case's scene): CPU pixels uploaded
+through the PBO ring (`pattern`), the same arriving in random pieces, so every sub-rectangle upload
+must land in place (`pieces`), or drawn into a Surface and sampled as an external texture
+(`surface`). The frames, a diff image and the numbers go to --out.
 
   .venv/bin/python android/testinfra/device/compare-render.py --out /tmp/cmp     # from the repo root
 
@@ -37,18 +40,22 @@ PKG = "dev.arcdesk.app"
 ULTRAWIDE = [dict(name="Ultrawide", width_px=3840, height_px=1080, width=2.4, distance=1.5, curvature=1.0)]
 
 CASES = {
-    # name: (config file, changes to it, display size, HUD)
-    "single": ("testdata/config/default.json", {}, (1920, 1080), ""),
-    "triple": ("testdata/config/triple_follow.json", {}, (1920, 1080), ""),
-    "triple-stereo": ("testdata/config/triple_follow.json", {}, (3840, 1080), ""),   # stereo: true, side by side
-    "curved": ("testdata/config/default.json", {"screens": ULTRAWIDE}, (1920, 1080), ""),
-    "hud": ("testdata/config/default.json", {}, (1920, 1080), "lost,following,calibrating=0.5,flash"),
+    # name: (config file, changes to it, display size, HUD, the app's scene: how the pattern is fed)
+    "single": ("testdata/config/default.json", {}, (1920, 1080), "", "pattern"),
+    "triple": ("testdata/config/triple_follow.json", {}, (1920, 1080), "", "pattern"),
+    "triple-stereo": ("testdata/config/triple_follow.json", {}, (3840, 1080), "", "pattern"),   # stereo: true, side by side
+    "curved": ("testdata/config/default.json", {"screens": ULTRAWIDE}, (1920, 1080), "", "pattern"),
+    "hud": ("testdata/config/default.json", {}, (1920, 1080), "lost,following,calibrating=0.5,flash", "pattern"),
+    "pieces": ("testdata/config/triple_follow.json", {}, (1920, 1080), "", "pieces"),
+    "surface": ("testdata/config/default.json", {}, (1920, 1080), "", "surface"),
+    "surface-curved": ("testdata/config/default.json", {"screens": ULTRAWIDE}, (1920, 1080), "", "surface"),
 }
 
-# Agreement required between the two renderers (8-bit channels, the whole frame). The emulator
-# (SwiftShader) against the Mac (Intel UHD 630) gives a mean of 0.15 and 48.8 dB for one screen. For
-# scale, desktop against desktop: sharpening off gives 0.58 and 40.7 dB, half the sharpening 0.28 and
-# 46.8 dB, the frame shifted by one pixel 4.9 and 19.8 dB. All three fail these limits.
+# Agreement required between the two renderers (8-bit channels, the whole frame). The emulator on
+# SwiftShader gives a mean of 0.15 and 48.8 dB for one screen; on the Mac's GPU (-gpu host) every
+# case matches exactly or within one level. For scale, desktop against desktop: sharpening off gives
+# 0.58 and 40.7 dB, half the sharpening 0.28 and 46.8 dB, the frame shifted by one pixel 4.9 and
+# 19.8 dB. All three fail these limits.
 MAX_MEAN_ABS = 0.25         # mean absolute difference per channel
 MIN_PSNR_DB = 44.0
 MAX_FRACTION_OFF = 0.0005   # share of pixels where some channel differs by more than 32
@@ -77,7 +84,7 @@ def status() -> dict:
     return d
 
 
-def device_frame(config: Path, size: tuple[int, int], serial: str, hud: str) -> np.ndarray:
+def device_frame(config: Path, size: tuple[int, int], serial: str, hud: str, scene: str) -> np.ndarray:
     w, h = size
     shell(f"run-as {PKG} mkdir -p files")
     adb("shell", f"run-as {PKG} sh -c 'cat > files/config.json'", stdin=config.read_bytes())
@@ -86,16 +93,21 @@ def device_frame(config: Path, size: tuple[int, int], serial: str, hud: str) -> 
         time.sleep(2)
     shell("svc power stayon true")
     shell("input keyevent KEYCODE_WAKEUP")
-    shell(f"am start -n {PKG}/.MainActivity --ez start true --ez still true --es hud '{hud}'" if hud
-          else f"am start -n {PKG}/.MainActivity --ez start true --ez still true")
+    shell(f"am start -n {PKG}/.MainActivity --ez start true --ez still true --es scene {scene}"
+          + (f" --es hud '{hud}'" if hud else ""))
     deadline = time.time() + 120
-    s = {}
+    s, settled_at = {}, None
     while time.time() < deadline:
         s = status()
-        if (s.get("presentation") == "shown" and s.get("config", "").endswith("files/config.json")
-                and s.get("hud") == (hud or "-") and s.get("surface") == f"{w}x{h}" and int(s.get("frames", "0")) >= 3):
+        ready = (s.get("presentation") == "shown" and s.get("config", "").endswith("files/config.json")
+                 and s.get("scene") == scene and s.get("hud") == (hud or "-") and s.get("surface") == f"{w}x{h}"
+                 and s.get("sources") is not None and s.get("settled") == s.get("sources"))
+        frames = int(s.get("frames", "0"))
+        if ready and settled_at is None:
+            settled_at = frames
+        if ready and frames >= settled_at + 3:      # every source's last upload has been drawn
             break
-        time.sleep(1)
+        time.sleep(0.5)
     else:
         raise SystemExit("the device didn't render the case in time:\n" + "\n".join(s.get("lines", [])))
     shown = s["display"]
@@ -162,10 +174,10 @@ def main() -> int:
     results, ok = {}, True
     try:
         for name in a.case or list(CASES):
-            cfg_file, changes, size, hud = CASES[name]
+            cfg_file, changes, size, hud, scene = CASES[name]
             cfg = out / f"{name}-config.json"
             cfg.write_text(json.dumps({**json.loads((REPO / cfg_file).read_text()), **changes}, indent=1) + "\n")
-            dev = device_frame(cfg, size, serial, hud)
+            dev = device_frame(cfg, size, serial, hud, scene)
             ref = desktop_frame(cfg, size, hud)
             r = compare(dev, ref)
             r["pass"] = (r["mean_abs"] <= MAX_MEAN_ABS and r["psnr_db"] >= MIN_PSNR_DB
