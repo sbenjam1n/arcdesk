@@ -1,9 +1,9 @@
 # ArcDesk for Android: Implementation Index
 
-Index Version: 1.34
+Index Version: 1.35
 Created: 2026-12-14
 Updated: 2026-12-27
-Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). ~~The filter can take a slow steady turn for gyro bias (section 5).~~ **[v1.24]** Fixed: a slowing or quickening turn is no longer taken for gyro bias (execution plan 1.12, section 5). **[v1.16]** VNC screens are built (execution plan 5.6): each remote monitor in its own texture (section 8.4), and TigerVNC's cursor rules recorded (section 8.7). **[v1.17]** Terminal screens are built (execution plan 5.7): tmux over SSH renders and scrolls smoothly in the emulator (section 11). **[v1.18]** Input and gaze focus are built (execution plan 5.8): typing reaches the screen you look at in the emulator (section 15). **[v1.19]** Secrets are encrypted with a Keystore key (execution plan 5.10, section 12). **[v1.20]** The phone UI is built (execution plan 5.9): every screen field can be edited live (sections 16 and 17). **[v1.21]** Discovery and Wake-on-LAN are built (execution plan 5.11, section 8.9). **[v1.22]** The glasses' USB driver is built and tested against fake devices for every failure mode F1 to F6 (execution plan 5.12, sections 5 and 26); not yet run on real glasses. **[v1.23]** The Glasses USB Probe (S11) is built: one tap on the Status tab, a report to share (execution plan 6.1, section 26). **[v1.24]** The filter no longer takes a slowing turn for gyro bias (execution plan 1.12, section 5). **[v1.25]** The L4 dongle design study is written (execution plan 6.5, section 26.4). **[v1.26]** Web screens are built: a page browsed with the trackpad and keyboard in the emulator (execution plan 9.2, section 13). **[v1.27]** The PDF screen is built, and the first navigation key after a touch is no longer lost (execution plan 9.5, sections 13 and 15). **[v1.28]** Video screens are built with the platform player; 1080p60 waits for the phone (execution plan 9.3, section 13). **[v1.29]** The phone mirror is built; the glasses' display chooser skips the app's own displays (execution plan 9.1, section 13). **[v1.30]** Workspaces are built: one tap opens a saved set of sources and their layout (execution plan 9.4, section 16). **[v1.31]** `arcdesk host` makes and puts back virtual displays on X11; macOS not yet run (execution plan 11.1, section 10). **[v1.32]** `GET /api/host` serves the host's layout (execution plan 11.2, section 10). **[v1.33]** On X11 `arcdesk host` serves each display with its own `x11vnc -clip` (execution plan 11.4, section 10). **[v1.34]** Mode D is built: one tap on an SSH host lays out the screens `arcdesk host` publishes, over that host's tunnel (execution plan 11.5, sections 8.4, 10 and 12).
+Status: Planning. Nothing is built yet. **[v1.4]** Building: the shared Kotlin core and the desktop additions (recording, replay, IMU bridge) exist; see the execution plan for task status. **[v1.5]** D4 decided: sshj with BouncyCastle. **[v1.6]** The SSH service exists in the core: one connection per host with reconnects, host-key checks, key generation and import, VNC over SSH. **[v1.7]** The terminal emulator (our own VT parser) is built and matches recordings of vim, htop, tmux and vttest. **[v1.11]** The first phone is a Sonim XP8 (section 3), and the app shell draws on an emulator display from a foreground service (S10 done). **[v1.12]** The renderer is ported and matches the desktop renderer's frames on the emulator (section 6). **[v1.13]** The source framework is built: dirty-rectangle uploads within a per-frame budget, and external textures (sections 4, 6). **[v1.14]** Recordings steer the app the way live tracking will, matching desktop `render-replay` frame for frame (sections 24.2, 27.4). **[v1.15]** Desktop ArcDesk's IMU bridge steers the app live; in the emulator the direct route is about 60 times faster than `adb reverse` (section 27.4). ~~The filter can take a slow steady turn for gyro bias (section 5).~~ **[v1.24]** Fixed: a slowing or quickening turn is no longer taken for gyro bias (execution plan 1.12, section 5). **[v1.16]** VNC screens are built (execution plan 5.6): each remote monitor in its own texture (section 8.4), and TigerVNC's cursor rules recorded (section 8.7). **[v1.17]** Terminal screens are built (execution plan 5.7): tmux over SSH renders and scrolls smoothly in the emulator (section 11). **[v1.18]** Input and gaze focus are built (execution plan 5.8): typing reaches the screen you look at in the emulator (section 15). **[v1.19]** Secrets are encrypted with a Keystore key (execution plan 5.10, section 12). **[v1.20]** The phone UI is built (execution plan 5.9): every screen field can be edited live (sections 16 and 17). **[v1.21]** Discovery and Wake-on-LAN are built (execution plan 5.11, section 8.9). **[v1.22]** The glasses' USB driver is built and tested against fake devices for every failure mode F1 to F6 (execution plan 5.12, sections 5 and 26); not yet run on real glasses. **[v1.23]** The Glasses USB Probe (S11) is built: one tap on the Status tab, a report to share (execution plan 6.1, section 26). **[v1.24]** The filter no longer takes a slowing turn for gyro bias (execution plan 1.12, section 5). **[v1.25]** The L4 dongle design study is written (execution plan 6.5, section 26.4). **[v1.26]** Web screens are built: a page browsed with the trackpad and keyboard in the emulator (execution plan 9.2, section 13). **[v1.27]** The PDF screen is built, and the first navigation key after a touch is no longer lost (execution plan 9.5, sections 13 and 15). **[v1.28]** Video screens are built with the platform player; 1080p60 waits for the phone (execution plan 9.3, section 13). **[v1.29]** The phone mirror is built; the glasses' display chooser skips the app's own displays (execution plan 9.1, section 13). **[v1.30]** Workspaces are built: one tap opens a saved set of sources and their layout (execution plan 9.4, section 16). **[v1.31]** `arcdesk host` makes and puts back virtual displays on X11; macOS not yet run (execution plan 11.1, section 10). **[v1.32]** `GET /api/host` serves the host's layout (execution plan 11.2, section 10). **[v1.33]** On X11 `arcdesk host` serves each display with its own `x11vnc -clip` (execution plan 11.4, section 10). **[v1.34]** Mode D is built: one tap on an SSH host lays out the screens `arcdesk host` publishes, over that host's tunnel (execution plan 11.5, sections 8.4, 10 and 12). **[v1.35]** `arcdesk host` also runs on macOS (execution plan 11.1). macOS Screen Sharing has no per-display ports: it serves one whole-desktop framebuffer on 5900 (spike S4, execution plan 2.4), so macOS hosting gets its own RFB server (sections 8.4, 9, 10, 20 and 23).
 Scope: an Android app that turns display glasses connected to a phone into a workspace of floating, head-anchored screens. Remote desktops over VNC are a first-class screen source.
 
 ---
@@ -377,9 +377,9 @@ Each remote monitor should become its own floating screen, placed to match the r
   - The server's ExtendedDesktopSize screen list (up to 255 screens inside one framebuffer) is split into ~~crops of one shared texture~~ **[v1.16]** one texture per monitor, one floating screen per ~~crop~~ monitor. Separate textures mean nothing bleeds across a monitor's edge when a screen is filtered, and no texture has to be as wide as the whole remote desk. Each update's changed rectangles are copied into the monitors they touch (execution plan 5.6).
   - TigerVNC 1.3.0 and later supports this.
 - **Mode B: one connection per display.**
-  - macOS Screen Sharing serves each display on its own port: 5900 for the primary, then 5901, 5902 and so on.
+  - ~~macOS Screen Sharing serves each display on its own port: 5900 for the primary, then 5901, 5902 and so on.~~ **[v1.35]** Not on macOS (spike S4, execution plan 2.4). Screen Sharing serves one framebuffer of the whole desktop on 5900, and nothing on 5901 and up. Mode B is how wayvnc serves several outputs and how `arcdesk host` serves X11, and how it will serve macOS (execution plan 11.3).
   - Each port becomes a floating screen.
-  - [VERIFY community reports that only one display can be *controlled* at a time.]
+  - ~~[VERIFY community reports that only one display can be *controlled* at a time.]~~ **[v1.35]** Moot for Mode B. Untested in Screen Sharing's single framebuffer, because it sent the probe only black pixels.
 - **Mode C: client-requested layout.**
   - ArcDesk asks the server for a layout with SetDesktopSize. For example, the `triple` preset requests three 1920×1080 screens.
   - This works where the server accepts it, as TigerVNC Xvnc does: `AcceptSetDesktopSize` is on by default.
@@ -454,13 +454,13 @@ Each remote monitor should become its own floating screen, placed to match the r
 - **VNC-30** Fuzz every decoder with malformed rectangles and streams. **[v1.9]** Done (execution plan 3.11): Jazzer, coverage-guided, 10⁷ inputs on each of 14 targets (every decoder, the message parser, the handshake). It found one crash, an RFB 3.3 server choosing VeNCrypt, which is now refused.
 - **VNC-31** Docker test matrix, reusing the `tests/linux` approach: TigerVNC Xvnc (including multi-screen SetDesktopSize), x11vnc, x0vncserver and wayvnc on headless Sway. **[v1.10]** Done (execution plan 3.1): five servers in CI, adding x11vnc `-clip` (one monitor of a two-monitor X screen) and wayvnc 0.9.1 on Sway 1.10 with two outputs. Findings are in `android/testinfra/vnc/README.md`.
 - **VNC-32** Recorded RFB sessions as replayable fixtures for unit tests.
-- **VNC-33** Manual matrix: macOS Screen Sharing (VNC password and ARD user login, per-display ports), Windows TightVNC/UltraVNC, Raspberry Pi.
+- **VNC-33** Manual matrix: macOS Screen Sharing (VNC password and ARD user login, ~~per-display ports~~ **[v1.35]** its whole-desktop framebuffer), Windows TightVNC/UltraVNC, Raspberry Pi.
 
 ## 9. VNC Hosts and Server Setups
 
 | Host | Server | Notes |
 |---|---|---|
-| macOS | built-in Screen Sharing (System Settings → General → Sharing) | User-account login uses ARD auth (VNC-03). A plain VNC password is an option ("VNC viewers may control screen with password"). Per-display ports 5900+ (Mode B). Single-display-control reports [VERIFY]. |
+| macOS | built-in Screen Sharing (System Settings → General → Sharing) | User-account login uses ARD auth (VNC-03). A plain VNC password is an option ("VNC viewers may control screen with password"). ~~Per-display ports 5900+ (Mode B). Single-display-control reports [VERIFY].~~ **[v1.35]** Checked on macOS 14.7.6 (spike S4). Only port 5900 answers; it greets with RFB 003.889 and offers security types 30, 33, 36, 2 and 35. One framebuffer spans every display, each at its own pixel size and placed by adjacency: 7488×4400 for a Retina built-in plus four 1920×1080 displays. There is no ExtendedDesktopSize screen list. After a VNC-password login every pixel was black; ARD login is untested. |
 | Linux X11, existing session | TigerVNC `x0vncserver`, `x11vnc` | `x11vnc -clip WxH+X+Y` can export just one region, such as one xrandr virtual monitor. **[v1.10]** Verified with x11vnc 0.9.16: the client sees only the clipped monitor, and pointer positions are moved by the clip's origin. [VERIFY x0vncserver's region option.] |
 | Linux, headless virtual desktops | TigerVNC `Xvnc` / `vncserver` | Best match for Modes A and C: server-side multi-screen layouts on request. Stock mode lists top out at 1920×1200 per a user-list report [VERIFY], so custom modes may be needed. |
 | Linux Wayland, wlroots (Sway, Hyprland) | `wayvnc` | per-output capture ~~[VERIFY multi-output]~~ **[v1.10]** Verified with wayvnc 0.9.1 on Sway 1.10: one output per server, so several outputs are several wayvnc instances on several ports (mode B). A one-screen SetDesktopSize is forwarded to the compositor and resizes the output (mode C, one monitor); two screens are refused. A password needs TLS (VeNCrypt X509Plain, user and password). No cursor shape. |
@@ -477,8 +477,9 @@ Idea: run `arcdesk host` on the computer. It reuses desktop ArcDesk's virtual-di
 
 ### macOS
 
-- ArcDesk's `CGVirtualDisplay`s are ordinary displays, so Screen Sharing should serve them on per-display ports (5901, …). That needs no server code at all. [VERIFY that virtual displays are included, and how ports are ordered.]
-- Fallback: a built-in RFB server in the native helper, fed by the existing ScreenCaptureKit zero-copy capture. This is more work, but gives full control, per-display streams and the option of H.264.
+- ~~ArcDesk's `CGVirtualDisplay`s are ordinary displays, so Screen Sharing should serve them on per-display ports (5901, …). That needs no server code at all. [VERIFY that virtual displays are included, and how ports are ordered.]~~ **[v1.35]** Checked (spike S4, execution plan 2.4). Screen Sharing does include the virtual displays, but only inside its one whole-desktop framebuffer on 5900. It has no per-display ports and sends no screen list (section 9).
+- ~~Fallback:~~ **[v1.35]** The plan (execution plan 11.3): a built-in RFB server in the native helper, fed by the existing ScreenCaptureKit zero-copy capture. This is more work, but gives full control, per-display streams and the option of H.264.
+  - **[v1.35]** One port per display on 127.0.0.1 from 5901, as on X11, so the layout and Mode D need no change.
 
 ### Linux X11
 
@@ -861,7 +862,7 @@ All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
 - [ ] S1 Read the RayNeo IMU over Android USB host while the glasses display video (R1).
 - [ ] S2 Presentation on the glasses at 1920×1080 at 120 Hz. Measure frame pacing on the real path (R2).
 - [ ] S3 Minimal Kotlin RFB client against TigerVNC Xvnc and macOS Screen Sharing: one texture on the glasses.
-- [ ] S4 macOS per-display ports, including desktop ArcDesk's virtual displays (5901+), and the "one display controllable" behaviour.
+- [x] S4 macOS per-display ports, including desktop ArcDesk's virtual displays (5901+), and the "one display controllable" behaviour. **[v1.35]** Done 2026-12-27 (execution plan 2.4): there are none (section 9).
 - [ ] S5 Shizuku: create a virtual display, launch an app on it, inject input, on the target phone.
 - [ ] S6 Battery and thermal baseline with the glasses attached.
 - [ ] S7 Confirm licenses of chosen libraries (section 18 [VERIFY] items).
@@ -919,9 +920,9 @@ All targets are unmeasured until phase 0 and phase 1 spikes report numbers.
 
 ### Phase 6: Desktop ArcDesk as host
 
-- [ ] `arcdesk host` command (desktop repo): create displays, restore on exit.
+- [x] `arcdesk host` command (desktop repo): create displays, restore on exit. **[v1.35]** Done on X11 and macOS (execution plan 11.1).
 - [ ] `GET /api/host` with displays, ports and layout; phone auto-layout (Mode D).
-- [ ] macOS: rely on Screen Sharing per-display ports (if S4 passes), else a built-in RFB server.
+- [ ] macOS: ~~rely on Screen Sharing per-display ports (if S4 passes), else~~ a built-in RFB server. **[v1.35]** S4 found no per-display ports.
 - [ ] Linux X11: per-monitor `x11vnc -clip` or a multi-screen server.
 
 ### Phase 7: Beyond
@@ -1005,8 +1006,9 @@ Checked on 2026-12-14 by web search. These are secondary sources unless noted.
 
 **macOS per-display VNC ports**
 
-- Port 5900 serves the primary display, 5901 the second and 5902 the third.
-- Community reports say only one display may be controllable at a time; Apple has not confirmed this.
+- ~~Port 5900 serves the primary display, 5901 the second and 5902 the third.~~
+- ~~Community reports say only one display may be controllable at a time; Apple has not confirmed this.~~
+- **[v1.35]** Checked on macOS 14.7.6 (execution plan 2.4). That numbering is Apple Remote Desktop's guide for non-Apple VNC servers. A Mac's Screen Sharing answers only on 5900 and chooses displays within the connection, as Edovia's notes say. Section 9 has what it serves.
 - Sources: [Apple Remote Desktop User Guide](https://support.apple.com/en-euro/guide/remote-desktop/apd5fcc5d03/mac), [Edovia Screens: display selection](https://help.edovia.com/en/screens-5/features/display-selection), [Apple Community thread](https://discussions.apple.com/thread/8199989?page=1).
 
 **From the desktop ArcDesk work (verified on hardware, 2026-12-02)**
@@ -1129,7 +1131,7 @@ WebAssembly is useful for running **ArcDesk's own core** in a browser, rather th
 | M3 SSH core | SSH transport, keys, VT parser | interactive session against Docker `sshd`; `vim` and `tmux` render correctly from recordings |
 | M4 App shell | Android app in the emulator: phone UI, renderer on a secondary display, VNC/SSH/web/video screens | a VNC desktop and a terminal float on the emulator's secondary display |
 | M5 Live tracking | `arcdesk imu-bridge` → emulator | head turns on the real glasses move the emulator's screens with stable latency |
-| M6 Mac-side de-risking | S4, `arcdesk host` prototype, S12, S13 | per-display ports answered; add-on IMU and webcam head pose drive desktop ArcDesk |
+| M6 Mac-side de-risking | S4, `arcdesk host` prototype, S12, S13 | per-display ports answered **[v1.35]** (none, S4); add-on IMU and webcam head pose drive desktop ArcDesk |
 | M7 First-phone readiness | Glasses USB Probe (S11) | one session with a phone answers S1 and picks a ladder level automatically |
 
 Suggested order: M1 → M2 → M3, then M4 and M5, with M6 and M7 alongside. Get a phone before investing heavily in Android-specific rendering and frame pacing (S2).
@@ -1308,6 +1310,7 @@ A JSON-lines variant with the same fields serves debugging and tests.
 
 | Date | Version | Summary |
 |---|---|---|
+| 2026-12-27 | 1.35 | Spike S4 answered (sections 8.4, 9, 10, 20 and 23): macOS Screen Sharing has no per-display ports. It serves one whole-desktop framebuffer on 5900 with no screen list, and a VNC-password session got only black pixels. macOS hosting gets its own RFB server. `arcdesk host` runs on macOS. |
 | 2026-12-27 | 1.34 | Mode D built (section 8.4): one tap on an SSH host lays out `arcdesk host`'s screens over its tunnel. Section 12: VNC through `via_ssh` built in the app; unchanged SSH connections survive config changes. |
 | 2026-12-27 | 1.33 | Section 10: X11 serving built (one `x11vnc -clip` per display on 127.0.0.1, ports in the layout; the SSH tunnel is the access control). |
 | 2026-12-27 | 1.32 | Section 10: `GET /api/host` built, under the control server's security model (local only, Host check, no CORS, read-only while hosting). |
