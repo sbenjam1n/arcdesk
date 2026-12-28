@@ -10,8 +10,8 @@ view points. Checks:
     the blue screen, a drag left past the middle to the red one. Taps still click, and the pointer
     doesn't move;
   - recenter: straight ahead again;
-  - a three-finger swipe (raw multi-touch through the emulator console) moves focus to the next
-    screen, and the view turns straight to it: blue, then red, wrapping round;
+  - a three-finger swipe (as the trackpad's gesture calls it, through the activity's `swipe` extra)
+    moves focus to the next screen, and the view turns straight to it: blue, then red, wrapping round;
   - the panel's "Steer by tilting the phone" sets the tracker to `phone`. The emulator's virtual
     gyroscope turning at 0.5 rad/s turns the view at 28.6 degrees a second, the right way. A swipe
     then moves focus but doesn't turn the view: the phone steers.
@@ -48,7 +48,6 @@ PKG = cr.PKG
 COLOURS = {"red": (255, 0, 0), "green": (0, 255, 0), "blue": (0, 0, 255)}
 SCREENS = [("Left", -38.0, "red"), ("Center", 0.0, "green"), ("Right", 38.0, "blue")]
 DEG_PER_DP = 0.25
-SYN = "EV_SYN:0:0"          # SYN_REPORT (the console has no aliases for EV_SYN's codes)
 
 
 def emu(*args: str) -> str:
@@ -88,42 +87,12 @@ def until(what: str, fn, timeout: float = 20):
     raise SystemExit(f"timed out waiting for {what}")
 
 
-class Touch:
-    """Raw multi-touch on the emulator's screen through its console (adb's `input` has one finger)."""
-
-    def __init__(self) -> None:
-        w, h = (int(v) for v in cr.shell("wm size").split()[-1].split("x"))
-        self.sx, self.sy = 32767 / w, 32767 / h
-        self.ids = 100
-
-    def send(self, fingers: list[tuple[float, float]] | None, slots: int) -> None:
-        ev = []
-        for i in range(slots):
-            ev += [f"EV_ABS:ABS_MT_SLOT:{i}"]
-            if fingers is None:
-                ev += ["EV_ABS:ABS_MT_TRACKING_ID:-1"]
-            else:
-                x, y = fingers[i]
-                ev += [f"EV_ABS:ABS_MT_POSITION_X:{round(x * self.sx)}", f"EV_ABS:ABS_MT_POSITION_Y:{round(y * self.sy)}",
-                       "EV_ABS:ABS_MT_PRESSURE:200"]
-        emu("event", "send", *ev, SYN)
-
-    def swipe(self, points: list[tuple[float, float]], dx: float, steps: int = 8) -> None:
-        """Puts len(points) fingers down at [points], moves them all [dx] px across, and lifts them."""
-        ev = []
-        for i, (x, y) in enumerate(points):
-            self.ids += 1
-            ev += [f"EV_ABS:ABS_MT_SLOT:{i}", f"EV_ABS:ABS_MT_TRACKING_ID:{self.ids}",
-                   f"EV_ABS:ABS_MT_POSITION_X:{round(x * self.sx)}", f"EV_ABS:ABS_MT_POSITION_Y:{round(y * self.sy)}",
-                   "EV_ABS:ABS_MT_PRESSURE:200"]
-        emu("event", "send", *ev, SYN)
-        for k in range(1, steps + 1):
-            self.send([(x + dx * k / steps, y) for x, y in points], len(points))
-            time.sleep(0.03)
-        lift = []
-        for i in range(len(points)):
-            lift += [f"EV_ABS:ABS_MT_SLOT:{i}", "EV_ABS:ABS_MT_TRACKING_ID:-1"]
-        emu("event", "send", *lift, SYN)
+def swipe(step: int) -> None:
+    """What the trackpad's three-finger swipe does ([step] +1: focus to the right), through the
+    activity's `swipe` extra. The gesture itself is tested on the JVM: real multi-touch on the emulator
+    goes through its stylus-capable touchscreen, which puts the keyboard into stylus mode, and typing
+    in later checks then loses keys until the emulator restarts."""
+    cr.shell(f"am start -n {PKG}/.MainActivity --ei swipe {step}")
 
 
 def main() -> int:
@@ -204,14 +173,10 @@ def main() -> int:
         check("recenter: straight ahead again", pan(status())[:2] == (0.0, 0.0) and centre_colour() == "green", centre_colour())
 
         # ---- three-finger swipes: focus moves and the view turns to it
-        v = cp.ui(tab="input", show="input.trackpad")
-        t = v["input.trackpad"]
-        cx, cy = t["x"] + t["w"] // 2, t["y"] + t["h"] // 2
-        touch = Touch()
         seen = []
         for _ in range(2):
             turns0 = pan(status())[2]
-            touch.swipe([(cx + 50, cy - 120), (cx + 150, cy), (cx + 250, cy + 120)], -350)
+            swipe(+1)
             until("the swipe", lambda: (lambda x: x if pan(x)[2] > turns0 else None)(status()), 5)
             time.sleep(0.6)
             st = status()
@@ -242,11 +207,10 @@ def main() -> int:
         rate = (b - a) / (tb - ta)
         check("the phone turning right at 0.5 rad/s turns the view right at about 28.6 degrees a second",
               24 < rate < 33, f"{rate:.1f} degrees a second, from yaw {y0:.1f}")
-        v = cp.ui(tab="input", show="input.trackpad")     # back to the trackpad
         time.sleep(0.5)
         before = status()
         turns0, focus0 = pan(before)[2], before.get("focusName")
-        touch.swipe([(cx + 50, cy - 120), (cx + 150, cy), (cx + 250, cy + 120)], -350)
+        swipe(+1)
         time.sleep(1)
         after = status()
         check("with the phone steering, a swipe moves focus but doesn't turn the view",

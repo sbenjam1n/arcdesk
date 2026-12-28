@@ -1218,8 +1218,13 @@ As of 2026-12-15:
     - Straight ahead: green.
     - Look mode: a 399 px drag (152 dp) turned the view 38.1° to blue, then −37.8° to red. A 300 px drag up gave 28.6° of pitch, as wanted. The pointer didn't move.
     - Recenter: green again.
-    - Three-finger swipes: raw multi-touch through the emulator console (`event send`, `EV_SYN:0:0`), since adb's `input` has one finger. Focus went to Right (view at 38°, blue), then wrapped to Left (−38°, red).
+    - Three-finger swipes, through the activity's new `swipe` extra, which calls what the trackpad's gesture calls. Focus went to Right (view at 38°, blue), then wrapped to Left (−38°, red). The gesture itself is tested on the JVM.
+      - Raw multi-touch through the emulator console (`event send`) also worked. But the emulator's touchscreens declare stylus buttons, so the keyboard (Gboard) went into stylus mode: a floating toolbar, a "Try out your stylus" sheet, and typed text losing keys.
+      - That broke typing in later checks (`check-panel.py`'s rename and host form) until the emulator restarted. Clearing Gboard's data didn't help.
+      - On a cold boot, `check-look.py` and then `check-panel.py` both PASS with the extra.
     - The phone: the panel's checkbox saved `tracker: phone`. The emulator's virtual gyroscope at 0.5 rad/s turned the view right at 28.5° a second (0.5 rad/s is 28.6°). A swipe then moved focus without turning the view.
+  - Re-run on this build: `check-input.py`, `check-panel.py` and `compare-render.py` PASS. Every case renders exactly or within one level.
+    - `check-panel.py`'s very first slider edit once missed its picture change on a cold boot, before the first frames came. Earlier runs tonight passed that step, and so did the next run.
   - Tests: JVM 292, Android host 191, app 84 (`PanTest` 7 common; look mode, `onSwipe` and turning to the swiped screen; the panel's phone checkbox and the map race). Python 87.
   - Next:
     - Agent: the next task with no hardware. Phase 13 (beyond) is what remains: 13.2 RDP, 13.3 environments, 13.4 Mosh and a local shell.

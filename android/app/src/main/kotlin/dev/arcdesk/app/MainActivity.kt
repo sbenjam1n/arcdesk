@@ -46,7 +46,10 @@ import dev.arcdesk.core.term.Mods
  * `hud`, `replay`, `replayStep`, ...) are passed on to [ArcDeskService]. The activity's own: `tab`
  * (panel, input, hosts, status) picks a tab; `uiShow` scrolls the view with that tag into sight;
  * `uiDump` writes `files/ui.txt`, a line per tagged view on screen (tag, left, top, width,
- * height, padding left and right, state), for tests to tap.
+ * height, padding left and right, state), for tests to tap; `swipe` (an int, +1 right or -1 left)
+ * does what the trackpad's three-finger swipe does. Real multi-touch on the emulator goes through
+ * its stylus-capable touchscreen, which puts the keyboard into stylus mode and breaks typing in
+ * later checks.
  */
 class MainActivity : Activity() {
     private val main = Handler(Looper.getMainLooper())
@@ -387,6 +390,7 @@ class MainActivity : Activity() {
             showTab("status")
             runProbe()
         }
+        intent?.getIntExtra("swipe", 0)?.takeIf { it != 0 }?.let { step -> service?.input?.swipe(step) }
         intent?.getStringExtra("uiShow")?.let { t ->
             window.decorView.findViewWithTag<View>(t)?.let { v -> v.requestRectangleOnScreen(android.graphics.Rect(0, 0, v.width, v.height), true) }
         }

@@ -94,7 +94,7 @@ Typing reaches the screen you're looking at. The check puts a terminal (tmux ove
 ANDROID_SERIAL=emulator-5554 .venv/bin/python android/testinfra/device/check-input.py --out /tmp/c58  # from the repo root; needs Docker
 ```
 
-Looking round without head tracking. Three web screens, red, green and blue, are served from this machine; the colour in the middle of the glasses' picture says where the view points. A drag in Look mode must turn the view 0.25° a dp, recenter must bring it back, and a three-finger swipe must turn it to the next screen. The swipe is raw multi-touch through the emulator's console, since `adb shell input` has one finger. The emulator's virtual gyroscope, turning at 0.5 rad/s, must turn the view at about 28.6° a second once the panel's "Steer by tilting the phone" is on.
+Looking round without head tracking. Three web screens, red, green and blue, are served from this machine; the colour in the middle of the glasses' picture says where the view points. A drag in Look mode must turn the view 0.25° a dp, recenter must bring it back, and a three-finger swipe must turn it to the next screen. The swipe goes through the activity's `swipe` extra, since `adb shell input` has one finger. Raw multi-touch through the emulator's touchscreen would put the keyboard into stylus mode, which breaks typing in later checks until the emulator restarts. The emulator's virtual gyroscope, turning at 0.5 rad/s, must turn the view at about 28.6° a second once the panel's "Steer by tilting the phone" is on.
 
 ```sh
 ANDROID_SERIAL=emulator-5554 .venv/bin/python android/testinfra/device/check-look.py --out /tmp/c125  # from the repo root
