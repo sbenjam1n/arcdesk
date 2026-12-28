@@ -442,8 +442,8 @@ def main(argv=None) -> int:
     h.add_argument("--run-for", type=float, default=0.0, help="put the displays back after N seconds")
     h.add_argument("--port", type=int, help="port of the layout API, GET /api/host (default: the control port, 7700)")
     h.add_argument("--no-api", action="store_true", help="don't serve the layout")
-    h.add_argument("--vnc-port", type=int, default=5901, help="X11: the first display's VNC port (the next ones follow)")
-    h.add_argument("--no-vnc", action="store_true", help="X11: don't start a VNC server for each display")
+    h.add_argument("--vnc-port", type=int, default=5901, help="the first display's VNC port (the next ones follow)")
+    h.add_argument("--no-vnc", action="store_true", help="don't serve each display over VNC (on 127.0.0.1)")
     h.set_defaults(fn=cmd_host)
 
     i = sub.add_parser("init", help="write a default config file")

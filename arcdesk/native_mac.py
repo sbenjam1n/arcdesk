@@ -86,6 +86,9 @@ def lib():
     L.ad_cap_bind.argtypes = [C.c_void_p, C.c_uint32, C.POINTER(C.c_int), C.POINTER(C.c_int), C.POINTER(C.c_uint64)]
     L.ad_cap_bind.restype = C.c_int
     L.ad_cap_stop.argtypes = [C.c_void_p]
+    L.ad_cap_copy.argtypes = [C.c_void_p, C.c_void_p, C.c_size_t, C.c_int, C.POINTER(C.c_int), C.POINTER(C.c_int),
+                              C.POINTER(C.c_uint64)]
+    L.ad_cap_copy.restype = C.c_int
     L.ad_cap_state.argtypes = [C.c_void_p]
     L.ad_cap_state.restype = C.c_int
     L.ad_hotkey_register.argtypes = [C.c_uint32, C.c_uint32, C.c_int]
@@ -166,6 +169,7 @@ class Capture:
             raise RuntimeError("ScreenCaptureKit unavailable (macOS 12.3+ required)")
         self.size = (width, height)
         self.seq = 0
+        self.copied = 0                  # the sequence number of the last frame copy() returned
 
     def bind(self, tex: int):
         """Bind the newest frame into GL_TEXTURE_RECTANGLE `tex`. Returns (ok, new_frame)."""
@@ -177,6 +181,21 @@ class Capture:
         self.seq = seq.value
         self.size = (w.value, h.value)
         return 1, new
+
+    def copy(self, out) -> int:
+        """Copy the newest frame into `out`, a C-contiguous uint8 array of h x w x 4 (BGRA), if it is
+        newer than the last one copied. Returns 1 copied, 0 nothing new, -2 failed, -3 `out` is the
+        wrong size; `size` is then the frame's (width, height)."""
+        w, h, seq = C.c_int(), C.c_int(), C.c_uint64(self.copied)
+        hh, ww = out.shape[:2]
+        r = lib().ad_cap_copy(self.handle, out.ctypes.data, out.nbytes, ww * 4, C.byref(w), C.byref(h), C.byref(seq))
+        if r == 1 and (w.value, h.value) != (ww, hh):
+            r = -3                       # a smaller frame would leave stale rows
+        if r in (1, -3):
+            self.size = (w.value, h.value)
+        if r == 1:
+            self.copied = seq.value
+        return r
 
     def state(self) -> int:
         """0 starting, 1 running, 2 failed, 3 stopped."""

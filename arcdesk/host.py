@@ -127,6 +127,17 @@ def run(cfg: Config, run_for: float = 0.0, json_path: str | None = None, display
             else:
                 print("x11vnc is not installed, so the displays aren't served (vnc_port stays null); "
                       "install it (e.g. `sudo apt install x11vnc`) or point your own VNC server at them")
+        elif vnc and lay["platform"] == "macos":
+            from . import serve_mac
+            servers = serve_mac.MacVnc(vnc_port)
+            try:
+                ports = servers.start(lay["displays"])
+            except RuntimeError as e:
+                print(f"arcdesk host: {e}", file=sys.stderr)
+                return 1
+            for disp in lay["displays"]:
+                disp["vnc_port"] = ports[disp["name"]]
+            lay["vnc_host"] = "127.0.0.1"
         api.layout = lay
         if server:
             server.start()

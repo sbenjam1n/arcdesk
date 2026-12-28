@@ -368,6 +368,41 @@ API_AVAILABLE(macos(12.3))
     return 1;
 }
 
+// Any thread: copy the newest frame's BGRA rows into dst if it is newer than *seq (for a VNC server,
+// Android execution plan 11.3). The use count keeps ScreenCaptureKit from reusing the surface mid-copy.
+// 1 = copied (w, h, seq set), 0 = nothing newer, -3 = dst too small (w, h set to the frame's size).
+- (int)copyTo:(uint8_t *)dst capacity:(size_t)capacity stride:(int)stride
+        width:(int *)w height:(int *)h seq:(uint64_t *)seq {
+    os_unfair_lock_lock(&_lock);
+    IOSurfaceRef surf = _latest;
+    uint64_t s = _seq;
+    if (surf && s != *seq) {
+        CFRetain(surf);
+        IOSurfaceIncrementUseCount(surf);
+    } else {
+        surf = NULL;
+    }
+    os_unfair_lock_unlock(&_lock);
+    if (!surf) return 0;
+    size_t sw = IOSurfaceGetWidth(surf), sh = IOSurfaceGetHeight(surf), row = sw * 4;
+    int r = 1;
+    if (stride < 0 || (size_t)stride < row || (size_t)stride * sh > capacity) {
+        r = -3;
+    } else {
+        IOSurfaceLock(surf, kIOSurfaceLockReadOnly, NULL);
+        const uint8_t *src = (const uint8_t *)IOSurfaceGetBaseAddress(surf);
+        size_t srcStride = IOSurfaceGetBytesPerRow(surf);
+        for (size_t y = 0; y < sh; y++) memcpy(dst + y * (size_t)stride, src + y * srcStride, row);
+        IOSurfaceUnlock(surf, kIOSurfaceLockReadOnly, NULL);
+        *seq = s;
+    }
+    IOSurfaceDecrementUseCount(surf);
+    CFRelease(surf);
+    *w = (int)sw;
+    *h = (int)sh;
+    return r;
+}
+
 - (void)releaseAll {
     os_unfair_lock_lock(&_lock);
     IOSurfaceRef l = _latest;
@@ -468,6 +503,17 @@ AD_EXPORT int ad_cap_bind(void *h, uint32_t tex, int *w, int *hgt, uint64_t *seq
         ADCapture *cap = (__bridge ADCapture *)h;
         if (cap.failed) return -2;
         return [cap bindTexture:tex width:w height:hgt seq:seq];
+    }
+    return 0;
+}
+
+// 1 = copied, 0 = nothing newer than *seq, -2 = capture failed / stopped, -3 = dst too small
+AD_EXPORT int ad_cap_copy(void *h, uint8_t *dst, size_t capacity, int stride, int *w, int *hgt, uint64_t *seq) {
+    if (!h) return 0;
+    if (@available(macOS 12.3, *)) {
+        ADCapture *cap = (__bridge ADCapture *)h;
+        if (cap.failed) return -2;
+        return [cap copyTo:dst capacity:capacity stride:stride width:w height:hgt seq:seq];
     }
     return 0;
 }
