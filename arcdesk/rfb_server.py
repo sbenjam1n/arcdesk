@@ -449,6 +449,10 @@ class Server:
     def stop(self) -> None:
         self.running = False
         try:
+            self.sock.shutdown(socket.SHUT_RDWR)    # Linux: close() alone doesn't wake accept(), and the port stays taken
+        except OSError:
+            pass                                    # macOS: ENOTCONN on a listening socket; close() wakes accept()
+        try:
             self.sock.close()
         except OSError:
             pass

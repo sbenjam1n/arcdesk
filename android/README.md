@@ -3,7 +3,7 @@
 This directory holds the Android version of ArcDesk:
 
 - [Implementation index](../Plans/arcdesk-android-implementation-v1.37.md): the design.
-- [Execution plan](../Plans/arcdesk-android-execution-plan-v1.45.md): the tasks and their status.
+- [Execution plan](../Plans/arcdesk-android-execution-plan-v1.46.md): the tasks and their status.
 
 ## Layout
 
@@ -46,7 +46,7 @@ The SSH service is tested against OpenSSH in Docker: host-key fingerprints must 
 android/testinfra/ssh/run-ssh-tests.sh            # from the repo root; needs Docker
 ```
 
-The app is checked on the emulator, or on a phone over adb. The script installs it and starts drawing on the external display, adding a 1920×1080 secondary display to the emulator if it has none. It then checks a screenshot of that display and that frames keep coming. `--screen-off` also reports what the external display does while the phone's screen is off:
+The app is checked on the emulator, or on a phone over adb. Start the emulator on the Mac's GPU (`-gpu host`): with SwiftShader it renders on the CPU, and the frame-rate checks fail. The script installs it and starts drawing on the external display, adding a 1920×1080 secondary display to the emulator if it has none. It then checks a screenshot of that display and that frames keep coming. `--screen-off` also reports what the external display does while the phone's screen is off:
 
 ```sh
 ANDROID_SERIAL=emulator-5554 android/testinfra/device/check-presentation.sh [--no-build] [--screen-off]
