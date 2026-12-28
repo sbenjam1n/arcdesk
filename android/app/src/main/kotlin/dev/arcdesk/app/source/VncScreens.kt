@@ -3,7 +3,10 @@ package dev.arcdesk.app.source
 import dev.arcdesk.core.Config
 import dev.arcdesk.core.Source
 import dev.arcdesk.core.vnc.Framebuffer
+import dev.arcdesk.core.vnc.JvmArd
 import dev.arcdesk.core.vnc.Rect
+import dev.arcdesk.core.vnc.RfbClient
+import dev.arcdesk.core.vnc.SecurityType
 import dev.arcdesk.core.vnc.SocketTransport
 import dev.arcdesk.core.vnc.VncSession
 
@@ -30,6 +33,10 @@ class VncScreens(
     beforeConnect: () -> Unit = {},
     /** How to reach the server, given its address and port; null for a plain socket (else an SSH tunnel, 4.8). */
     transport: ((String, Int) -> dev.arcdesk.core.vnc.RfbTransport)? = null,
+    /** The host's user name: with it, a Mac logs in as that user (Apple Remote Desktop, 3.9). */
+    user: String = "",
+    /** The host's `security` ("auto", "none", "vnc", "ard" or "vencrypt"); see [SecurityType.forHost]. */
+    security: String = "auto",
 ) : VncSession.Sink {
     class Monitor(val index: Int?, label: String) {
         val cursor = CursorOverlay()
@@ -42,6 +49,9 @@ class VncScreens(
     val session = VncSession(
         address, port, this, password = password, wantScreens = wantScreens,
         connect = { h, p -> beforeConnect(); transport?.invoke(h, p) ?: SocketTransport(h, p, connectTimeoutMs = 3000) },
+        newClient = { t, pw ->
+            RfbClient(t, password = pw, username = { user.ifEmpty { null } }, ard = JvmArd, requiredSecurity = SecurityType.forHost(security))
+        },
     )
     @Volatile var connected = false
         private set
@@ -161,7 +171,8 @@ class VncHub(
             }
             val tunnel = host.viaSsh.takeIf { it.isNotEmpty() }?.let { ssh -> { h: String, p: Int -> viaSsh(ssh, h, p) } }
             VncScreens(id, host.address, host.effectivePort, screens.map { (i, s) -> config.screens[i].name to s.screen }, want,
-                password = { password(id) }, beforeConnect = { beforeConnect(host) }, transport = tunnel).also { v ->
+                password = { password(id) }, beforeConnect = { beforeConnect(host) }, transport = tunnel,
+                user = host.user, security = host.security).also { v ->
                 screens.forEachIndexed { k, (i, _) -> byScreen[i] = v.monitors[k].source }
             }
         }

@@ -58,6 +58,11 @@ class AndroidJpegDecoderTest {
 @Config(sdk = [35])
 class AndroidTlsTest : TlsTests()
 
+/** Apple Remote Desktop login with Android's MD5, AES and BigInteger (Robolectric: Conscrypt first). */
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [35])
+class AndroidArdTest : ArdTests()
+
 /**
  * SSH with Android's security providers in place (Robolectric: Conscrypt first, and Android's own "BC"
  * where the SDK has one): sshj must still get the bundled BouncyCastle (decision D4).

@@ -171,6 +171,21 @@ object SecurityType {
     const val TIGHT = 16
     const val VENCRYPT = 19
     const val ARD = 30
+
+    fun name(t: Int) = when (t) {
+        INVALID -> "Invalid"; NONE -> "None"; VNC_AUTH -> "VNC password"; TIGHT -> "Tight"; VENCRYPT -> "VeNCrypt"
+        ARD -> "macOS login (ARD)"; 33, 35, 36 -> "Apple type $t"; else -> "type $t"
+    }
+
+    /** A host's `security` setting as the type to require; null for "auto". */
+    fun forHost(security: String): Int? = when (security.trim().lowercase()) {
+        "", "auto" -> null
+        "none" -> NONE
+        "vnc" -> VNC_AUTH
+        "ard" -> ARD
+        "vencrypt" -> VENCRYPT
+        else -> throw RfbException("unknown security \"$security\" (auto, none, vnc, ard or vencrypt)")
+    }
 }
 
 /** VeNCrypt subtypes. TLS* use anonymous TLS (no server authentication); X509* use certificates. */

@@ -70,6 +70,10 @@ class RfbClient(
     private val autoRequestClipboard: Boolean = true,
     /** Offer the extended (UTF-8) clipboard; without it, the legacy Latin-1 clipboard. */
     private val offerExtendedClipboard: Boolean = true,
+    /** Apple Remote Desktop login (macOS user accounts, security type 30); it also needs [username]. */
+    private val ard: ArdCrypto? = null,
+    /** Use only this security type (a host's `security`, see [SecurityType.forHost]); null takes the best one offered. */
+    private val requiredSecurity: Int? = null,
 ) {
     private val r = RfbReader(transport)
     private val sendLock = SendLock()
@@ -206,18 +210,26 @@ class RfbClient(
             if (requireEncryption) throw RfbException("the server speaks RFB 3.3, which has no encrypted security types")
             // RFB 3.3 has only these two; the server picks, so a VeNCrypt pick here is a broken or hostile server (found by fuzzing, 3.11)
             if (type != SecurityType.NONE && type != SecurityType.VNC_AUTH) throw RfbException("RFB 3.3 server chose security type $type, which RFB 3.3 does not have")
+            if (requiredSecurity != null && type != requiredSecurity)
+                throw RfbException("the server uses ${SecurityType.name(type)}, not ${SecurityType.name(requiredSecurity)}")
         } else {
             val n = r.u8()
             if (n == 0) throw RfbException("server refused the connection: ${r.string(latin1 = true)}")
             val offered = (0 until n).map { r.u8() }
             type = when {
+                requiredSecurity != null -> if (requiredSecurity in offered) requiredSecurity
+                    else throw RfbException("the server doesn't offer ${SecurityType.name(requiredSecurity)} (it offers ${offered.joinToString { SecurityType.name(it) }})")
                 tls != null && SecurityType.VENCRYPT in offered -> SecurityType.VENCRYPT
                 requireEncryption -> throw RfbException("no encrypted security type " +
                     (if (tls == null) "available (no TLS configured)" else "offered (server offers ${offered.joinToString()})"))
                 SecurityType.NONE in offered -> SecurityType.NONE
+                // with a user name, a macOS host logs in as that user rather than with its VNC password
+                ard != null && SecurityType.ARD in offered && username() != null -> SecurityType.ARD
                 SecurityType.VNC_AUTH in offered -> SecurityType.VNC_AUTH
-                else -> throw RfbException("no supported security type (server offers ${offered.joinToString()})")
+                ard != null && SecurityType.ARD in offered -> SecurityType.ARD
+                else -> throw RfbException("no supported security type (server offers ${offered.joinToString { SecurityType.name(it) }})")
             }
+            if (requireEncryption && type != SecurityType.VENCRYPT) throw RfbException("${SecurityType.name(type)} is not encrypted, and encryption is required")
             send(byteArrayOf(type.toByte()))
         }
         securityType = type
@@ -225,6 +237,7 @@ class RfbClient(
             SecurityType.NONE -> if (minor == 8) checkSecurityResult()
             SecurityType.VNC_AUTH -> { vncAuthentication(); checkSecurityResult() }
             SecurityType.VENCRYPT -> { veNCrypt(); checkSecurityResult() }
+            SecurityType.ARD -> { ardAuthentication(); checkSecurityResult() }
             else -> throw RfbException("unsupported security type $type")
         }
     }
@@ -233,6 +246,19 @@ class RfbClient(
         val challenge = r.bytes(16)
         val pw = password() ?: throw RfbException("the server needs a VNC password")
         send(Des.vncResponse(pw, challenge))
+    }
+
+    /** Apple Remote Desktop login (index VNC-03): the server's group and key, then our encrypted credentials and key. See [Ard]. */
+    private fun ardAuthentication() {
+        val crypto = ard ?: throw RfbException("the server chose a macOS login (Apple Remote Desktop), which isn't available here")
+        val generator = r.u16()
+        val keyLen = r.u16()
+        if (keyLen !in Ard.MIN_KEY_BYTES..Ard.MAX_KEY_BYTES) throw RfbException("the server's login key length ($keyLen bytes) is unusable")
+        val prime = r.bytes(keyLen)
+        val serverPublic = r.bytes(keyLen)
+        val user = username() ?: throw RfbException("the server needs a user name (macOS login)")
+        val pw = password() ?: throw RfbException("the server needs a password")
+        send(Ard.response(crypto, generator, prime, serverPublic, user, pw))
     }
 
     /** VeNCrypt 0.2 (index VNC-04): version, subtype, then TLS with a certificate, then the inner authentication. */
