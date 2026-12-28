@@ -233,8 +233,8 @@ def test_other_pixel_formats_are_converted(served, pf, enc):
 def test_a_colour_map_format_closes_the_connection(served):
     _, srv = served()
     c = Client(srv.port, pf=rs.PixelFormat(8, 8, False, False, 0, 0, 0, 0, 0, 0))
-    c.request(incremental=False)
-    with pytest.raises((EOFError, ConnectionResetError)):
+    with pytest.raises((EOFError, ConnectionResetError, BrokenPipeError)):    # closed before or after the request
+        c.request(incremental=False)
         c.update()
 
 
