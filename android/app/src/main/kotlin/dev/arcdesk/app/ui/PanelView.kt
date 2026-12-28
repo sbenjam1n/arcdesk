@@ -46,6 +46,8 @@ class PanelView(
     private var cfg: Config? = null
     /** The screen being edited, or [TRACKING]. */
     private var selected = 0
+    /** What the editor's rows were built for: until a selection's rebuild has run, it differs from [selected]. */
+    private var rowsFor = Int.MIN_VALUE
     private val note = TextView(context)
     private val modes = LinkedHashMap<String, Button>()
     private val hide = Button(context)
@@ -205,6 +207,7 @@ class PanelView(
     private fun buildEditor(c: Config) {
         editor.removeAllViews()
         enabledBox = null
+        rowsFor = selected
         if (selected == TRACKING) {
             rows = Panel.GLOBAL.map { s ->
                 SliderRow(context, s, "global.${s.key}") { v -> edit { Panel.set(it, s.key, v) } }.also { it.set(Panel.get(c, s.key)); editor.addView(it) }
@@ -215,6 +218,14 @@ class PanelView(
                 tag = "global.recenter_pitch"
                 isChecked = c.recenterPitch
                 setOnCheckedChangeListener { _, on -> edit { it.copy(recenterPitch = on) } }
+            })
+            // L7 (12.5): steer with the phone's own motion sensor instead of the glasses'
+            editor.addView(CheckBox(context).apply {
+                setText(R.string.phone_tracker)
+                setTextColor(Colours.TEXT)
+                tag = "global.phone_tracker"
+                isChecked = c.tracker == "phone"
+                setOnCheckedChangeListener { _, on -> edit { it.copy(tracker = if (on) "phone" else "auto") } }
             })
             return
         }
@@ -272,6 +283,8 @@ class PanelView(
 
     /** The same screen or settings changed elsewhere (the map, a drag): show the new values. */
     private fun syncEditor(c: Config) {
+        // a screen picked on the map and dragged at once: the rows are still the old selection's
+        if (rowsFor != selected) { rebuild(); return }
         if (selected == TRACKING) {
             rows.forEach { it.set(Panel.get(c, it.slider.key)) }
             return

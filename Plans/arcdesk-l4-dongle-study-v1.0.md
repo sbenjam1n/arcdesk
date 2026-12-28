@@ -2,7 +2,7 @@
 
 Version: 1.0, 2026-12-27
 Status: Paper study. Nothing is built or ordered.
-For: execution plan task 6.5 (`Plans/arcdesk-android-execution-plan-v1.46.md`); index section 26.2 (L4), risk R13, decision D13 (`Plans/arcdesk-android-implementation-v1.37.md`).
+For: execution plan task 6.5 (`Plans/arcdesk-android-execution-plan-v1.47.md`); index section 26.2 (L4), risk R13, decision D13 (`Plans/arcdesk-android-implementation-v1.38.md`).
 
 ## 1. Summary
 

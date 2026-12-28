@@ -52,6 +52,7 @@ import dev.arcdesk.core.ssh.SshKeyInfo
 import dev.arcdesk.core.ssh.SshKeyType
 import dev.arcdesk.core.ssh.SshKeys
 import dev.arcdesk.app.tracking.LiveSteering
+import dev.arcdesk.app.tracking.PhoneTracker
 import dev.arcdesk.app.tracking.bridgeSteering
 import dev.arcdesk.app.usb.AndroidUsbBus
 import dev.arcdesk.app.usb.ProbeRunner
@@ -76,6 +77,8 @@ import dev.arcdesk.core.BridgeTracker
 import dev.arcdesk.core.Config
 import dev.arcdesk.core.Source
 import dev.arcdesk.core.ImuSample
+import dev.arcdesk.core.HeadTracker
+import dev.arcdesk.core.PanView
 import dev.arcdesk.core.Quat
 import dev.arcdesk.core.ReplayDriver
 import dev.arcdesk.core.deg
@@ -174,6 +177,10 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
     @Volatile private var usb: LiveSteering<UsbGlassesTracker>? = null
     private var usbBus: AndroidUsbBus? = null
     private var usbSpec: String? = null
+    /** The phone's own motion sensor (L7, execution plan 12.5), while the config's tracker is `phone`. */
+    @Volatile private var phone: LiveSteering<PhoneTracker>? = null
+    /** The view turned by hand: a drag on the trackpad in look mode, or focus moved by swipe (L7, 12.5). */
+    val pan = PanView()
     private var bridgeNote = ""
     private var config = Config()
     private var configNote = "defaults"
@@ -297,6 +304,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         }
         if (bridgeChanged) startBridge(newBridge)
         startUsb()
+        startPhone()
         val newSecrets = importSecrets() > 0
         // without the extra, the fingerprints passed before still hold
         val newTrust = intent?.getStringExtra("sshTrust")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: sshTrust
@@ -371,6 +379,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         main.postDelayed(save, 300)
         bridge?.settings(new.poseSettings())
         usb?.settings(new.poseSettings())
+        phone?.settings(new.poseSettings())
         if (change == ConfigChange.LIVE) {
             (drawing as? ScreensDrawer)?.update(new)
             input?.updateScreens(new.screens)
@@ -385,6 +394,8 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         docs.sync(new)
         videos.sync(new)
         mirrors.sync(new)
+        startUsb()
+        startPhone()
         startInput()
         dismiss()
         update()
@@ -406,8 +417,21 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         }
     }
 
-    /** Recenters the scene where the head points (live tracking only). */
-    fun recenter() { (bridge ?: usb)?.recenter() }
+    /** Recenters the scene where the head points, and undoes the pan: straight ahead is the centre again. */
+    fun recenter() {
+        pan.reset()
+        (bridge ?: usb ?: phone)?.recenter()
+    }
+
+    /** What steers the default scene: the glasses' sensor once it has sent motion, else the phone's if the config says so. */
+    private fun steeringHead(): LiveSteering<out HeadTracker>? {
+        usb?.takeIf { it.tracker.everStreamed }?.let { return it }
+        return phone
+    }
+
+    /** Whether a tracker turns the view as the head (or phone) moves, so a swipe shouldn't turn it too. */
+    private fun headSteers(): Boolean =
+        config.mode != "locked" && (bridge != null || steering != null || usb?.tracker?.everStreamed == true || phone?.tracker?.connected == true)
 
     /** The head's yaw in degrees, positive to the right, as last drawn (for the panel's map). */
     val headYaw: Double get() = (drawing as? ScreensDrawer)?.lastView?.let { -deg(it.yawPitchRoll().first) } ?: 0.0
@@ -561,11 +585,11 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
                 steer == null -> {
                     val hud = parseHud(hudSpec)
                     val clock: () -> Double = if (still) ({ 0.0 }) else elapsed
-                    // the glasses' own sensor steers once it has sent motion frames (it may start or restart later)
-                    val glasses = { usb?.takeIf { it.tracker.everStreamed } }
+                    // the glasses' own sensor steers once it has sent motion frames (it may start or restart later);
+                    // else the phone's, if the config says so; and the pan turns whatever steers (L7, 12.5)
                     ScreensDrawer(
-                        config, kind, still, view = { glasses()?.view() ?: Quat.IDENTITY }, clock = clock,
-                        hud = { glasses()?.let { g -> Hud(following = g.following, trackerLost = !g.tracker.connected) } ?: hud },
+                        config, kind, still, view = { pan.view(steeringHead()?.view() ?: Quat.IDENTITY) }, clock = clock,
+                        hud = { steeringHead()?.let { g -> Hud(following = g.following, trackerLost = !g.tracker.connected) } ?: hud },
                         external = external, focus = focus,
                     )
                 }
@@ -649,6 +673,18 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         }
     }
 
+    /** The phone's own motion sensor steers while the config's tracker is `phone` (L7, execution plan 12.5). */
+    private fun startPhone() {
+        val want = config.tracker == "phone"
+        if (want == (phone != null)) return
+        phone?.stop()
+        phone = null
+        if (want) {
+            phone = LiveSteering(PhoneTracker(this, SystemClock::elapsedRealtimeNanos), config.poseSettings(), SystemClock::elapsedRealtimeNanos)
+                .also { it.start() }
+        }
+    }
+
     /** Connects to the bridge [spec] names (stopping any other); empty stops it. */
     private fun startBridge(spec: String) {
         bridge?.stop()
@@ -687,7 +723,10 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         }
         for (d in docs.all) targets[d.index] = PdfTarget(d.width, d.height, d, d.cursor)
         for (v in videos.all) targets[v.index] = VideoTarget(v.width, v.height, v)
-        input = InputRouter(config.screens, targets)
+        input = InputRouter(config.screens, targets).also { r ->
+            // without head tracking, focus moved by swipe turns the view to its screen (L7, 12.5)
+            r.onSwipe = { i -> if (!headSteers()) config.screens.getOrNull(i)?.let { pan.turnTo(it) } }
+        }
     }
 
     /** The connection to the SSH host [id], kept by the terminals' hub (for VNC tunnels and Mode D). */
@@ -801,6 +840,8 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
     override fun onDestroy() {
         usb?.stop()
         usb = null
+        phone?.stop()
+        phone = null
         usbBus?.close()
         usbBus = null
         main.removeCallbacks(discoveryCheck)
@@ -896,6 +937,8 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
             appendLine(t.statusLine())
             for ((f, note) in t.failures) appendLine("usbFailure=${f.name} usbNote=${note.replace(' ', '_')}")
         }
+        phone?.let { appendLine(it.tracker.statusLine(it.current)) }       // the phone's own sensor (12.5)
+        appendLine("pan yaw=${"%.1f".format(pan.yaw)} pitch=${"%.1f".format(pan.pitch)} turns=${pan.turns}")
         web.all.forEach { appendLine(it.statusLine()) }      // web screens (9.2)
         docs.all.forEach { appendLine(it.statusLine()) }     // PDF screens (9.5)
         videos.all.forEach { appendLine(it.statusLine()) }   // video screens (9.3)

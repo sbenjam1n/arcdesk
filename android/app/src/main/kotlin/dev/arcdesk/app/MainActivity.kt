@@ -93,7 +93,8 @@ class MainActivity : Activity() {
                 "hosts" -> hosts.refresh()
                 "input" -> {
                     val input = service?.input
-                    trackpad.label = getString(R.string.trackpad_hint, input?.takeIf { it.hasTargets }?.focusedName ?: "-")
+                    trackpad.label = if (trackpad.looking) getString(R.string.look_hint)
+                        else getString(R.string.trackpad_hint, input?.takeIf { it.hasTargets }?.focusedName ?: "-")
                     val lock = getString(if (input?.locked == true) R.string.unlock_focus else R.string.lock_focus)
                     if (lockButton.text != lock) lockButton.text = lock
                 }
@@ -118,7 +119,16 @@ class MainActivity : Activity() {
             setText(R.string.stop_glasses)
             setOnClickListener { ArcDeskService.stop(this@MainActivity) }
         }
-        trackpad = TrackpadView(this) { service?.input }
+        trackpad = TrackpadView(this, { service?.input }, { service?.pan })
+        // look mode (L7, 12.5): without head tracking, one finger on the trackpad turns the view
+        val look = Button(this).apply {
+            tag = "input.look"
+            setText(R.string.look_round)
+            setOnClickListener {
+                trackpad.looking = !trackpad.looking
+                setText(if (trackpad.looking) R.string.move_pointer else R.string.look_round)
+            }
+        }
         lockButton = Button(this).apply {
             setText(R.string.lock_focus)
             setOnClickListener { service?.input?.toggleLock() }
@@ -144,6 +154,7 @@ class MainActivity : Activity() {
         val row = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             addView(lockButton)
+            addView(look)
             addView(mouse)
             addView(typing, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
         }

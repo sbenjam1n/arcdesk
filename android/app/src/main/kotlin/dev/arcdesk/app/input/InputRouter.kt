@@ -128,14 +128,19 @@ class InputRouter(screens: List<ScreenConfig>, private val targets: Map<Int, Inp
         }
     }
 
+    /** After a swipe, with the screen it gave focus to (the service turns the view to it when nothing else steers). */
+    @Volatile var onSwipe: ((Int) -> Unit)? = null
+
     /** A three-finger swipe: focus to the next screen right ([step] +1) or left, wrapping round. */
     override fun swipe(step: Int) {
-        synchronized(lock) {
+        val n = synchronized(lock) {
             val n = GazeFocus.next(inputScreens, focused, step)
             if (n < 0) return
             focus.move(n)
             setFocused(n)
+            n
         }
+        onSwipe?.invoke(n)
     }
 
     /** Pins focus to the focused screen, or lets the gaze lead again. */

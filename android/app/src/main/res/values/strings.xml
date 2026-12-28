@@ -9,6 +9,9 @@
     <string name="capture_mouse">Mouse</string>
     <string name="type_here">Type here</string>
     <string name="trackpad_hint">Trackpad: %1$s</string>
+    <string name="look_round">Look</string>
+    <string name="move_pointer">Pointer</string>
+    <string name="look_hint">Drag to look round; swipe three fingers for the next screen</string>
     <string name="trackpad_description">Trackpad for the screen with focus</string>
     <string name="notification_drawing">Drawing on %1$s</string>
     <string name="notification_waiting">Waiting for the glasses</string>
@@ -41,6 +44,7 @@
     <string name="add_screen">Add a screen</string>
     <string name="tracking">Tracking</string>
     <string name="recenter_pitch">Recenter also levels pitch</string>
+    <string name="phone_tracker">Steer by tilting the phone (no glasses sensor)</string>
     <string name="screen_shown">Shown</string>
     <string name="screen_name">Name</string>
     <string name="screen_source">Source: test, vnc:host#n, ssh:host, web:url, pdf:file, video:file</string>

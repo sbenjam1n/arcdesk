@@ -8,23 +8,32 @@ import android.graphics.Paint
 import android.view.InputDevice
 import android.view.MotionEvent
 import android.view.View
+import dev.arcdesk.core.PanView
 
 /**
  * The phone's trackpad area (execution plan 5.8): touches go through [TrackpadGestures] to the
  * focused screen. With the pointer captured ([requestPointerCapture]), a mouse's relative motion,
  * buttons and wheel go there directly, and moving past a screen's edge reaches the next screen.
- * [router] is looked up on every event: the service may come and go.
+ * [router] and [pan] are looked up on every event: the service may come and go. In look mode
+ * ([looking]) one finger turns the view, [pan], instead of moving the pointer (L7, plan 12.5).
  */
 @SuppressLint("ViewConstructor")
-class TrackpadView(context: Context, private val router: () -> InputRouter?) : View(context) {
+class TrackpadView(
+    context: Context,
+    private val router: () -> InputRouter?,
+    private val pan: () -> PanView? = { null },
+) : View(context) {
     private var gestures: TrackpadGestures? = null
     private var gesturesFor: InputRouter? = null
     private var mouseButtons = 0
     private val hint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = Color.GRAY; textSize = 14 * resources.displayMetrics.density; textAlign = Paint.Align.CENTER }
     var label = "trackpad"
         set(v) { field = v; invalidate() }
+    var looking = false
+        set(v) { field = v; gestures?.looking = v }
 
     init {
+        tag = "input.trackpad"
         isFocusable = true
         // focus in touch mode too: "Capture mouse" focuses it after a tap, and captured events go to the focused view
         isFocusableInTouchMode = true
@@ -34,7 +43,12 @@ class TrackpadView(context: Context, private val router: () -> InputRouter?) : V
 
     private fun gestures(): TrackpadGestures? {
         val r = router() ?: return null
-        if (r !== gesturesFor) { gestures = TrackpadGestures(r); gesturesFor = r }
+        if (r !== gesturesFor) {
+            val density = resources.displayMetrics.density
+            gestures = TrackpadGestures(r, look = { dx, dy -> pan()?.drag((dx / density).toDouble(), (dy / density).toDouble()) })
+                .also { it.looking = looking }
+            gesturesFor = r
+        }
         return gestures
     }
 

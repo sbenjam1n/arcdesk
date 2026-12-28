@@ -128,6 +128,32 @@ class PanelViewTest {
         assertTrue(s.hidden)
         assertEquals(3, s.liveEdits)
         assertTrue(s.statusText().contains("mode=follow stereo=true"))
+        // L7 (12.5): steer by the phone's own sensor (Robolectric's phone has none, and says so)
+        p.find<CheckBox>("global.phone_tracker").performClick()
+        idle()
+        assertEquals("phone", s.currentConfig.tracker)
+        assertTrue(s.statusText(), s.statusText().contains("phoneTracker connected=false samples=0"))
+        p.find<CheckBox>("global.phone_tracker").performClick()
+        idle()
+        assertEquals("auto", s.currentConfig.tracker)
+        assertFalse(s.statusText().contains("phoneTracker"))
+    }
+
+    @Test fun aScreenDraggedOnTheMapAtOnceWhileTheTrackingSettingsShowDoesntCrash() {
+        val s = service(listOf(ScreenConfig("Main", distance = 2.0)))
+        val p = panel(s)
+        p.find<Button>("chip.tracking").performClick()
+        idle()
+        val map = p.find<View>("map") as dev.arcdesk.app.ui.RoomMapView
+        val (hx, hy) = map.map.handle(s.currentConfig.screens[0])
+        val t = SystemClock.uptimeMillis()
+        // down and move before the selection's rebuild has run: the tracking rows are still showing
+        map.dispatchTouchEvent(MotionEvent.obtain(t, t, MotionEvent.ACTION_DOWN, hx.toFloat(), hy.toFloat(), 0))
+        map.dispatchTouchEvent(MotionEvent.obtain(t, t + 10, MotionEvent.ACTION_MOVE, hx.toFloat() + 40, hy.toFloat(), 0))
+        map.dispatchTouchEvent(MotionEvent.obtain(t, t + 20, MotionEvent.ACTION_UP, hx.toFloat() + 40, hy.toFloat(), 0))
+        idle()
+        assertTrue(s.currentConfig.screens[0].yaw > 0.5)
+        p.find<SeekBar>("screen.yaw")                       // the screen's rows now
     }
 
     @Test fun draggingOnTheMapMovesAScreenAndAddingOneRebuilds() {
