@@ -15,6 +15,8 @@ class UploadBudget(var frameNanos: Long = DEFAULT_NANOS) {
     var nanosPerByte = 1.0
         private set
     private var left = 0L
+    /** How the pixel buffers get their storage, measured once for all the scene's sources (execution plan 8.7). */
+    val storage = PboStorage()
 
     fun beginFrame() {
         left = frameNanos

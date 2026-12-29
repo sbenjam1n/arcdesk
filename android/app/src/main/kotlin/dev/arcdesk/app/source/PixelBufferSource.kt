@@ -129,7 +129,7 @@ class PixelBufferSource(override val label: String, override val cursor: CursorO
             dirty.clear()
             dirty.addAll(later)
             resumeY = later.firstOrNull()?.y ?: 0      // where this frame stopped: the next one starts there
-            val bytes = uploader.upload(pixels, now)
+            val bytes = uploader.upload(pixels, now, budget.storage)
             stats.mapNanos = uploader.mapNanos
             stats.copyNanos = uploader.copyNanos
             stats.texNanos = uploader.texNanos

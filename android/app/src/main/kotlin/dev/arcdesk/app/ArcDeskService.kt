@@ -308,6 +308,8 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         if (bridgeChanged) startBridge(newBridge)
         startUsb()
         startPhone()
+        // trackers kept running take the reloaded mode too: they used to keep the one they started with
+        steerWith(config)
         val newSecrets = importSecrets() > 0
         // without the extra, the fingerprints passed before still hold
         val newTrust = intent?.getStringExtra("sshTrust")?.split(',')?.map { it.trim() }?.filter { it.isNotEmpty() }?.toSet() ?: sshTrust
@@ -335,6 +337,14 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
             drawing?.requestDigest()
         }
         return START_NOT_STICKY
+    }
+
+    /** The running trackers take [c]'s pose settings (mode, follow, prediction, jitter) from the next frame. */
+    private fun steerWith(c: Config) {
+        val s = c.poseSettings()
+        bridge?.settings(s)
+        usb?.settings(s)
+        phone?.settings(s)
     }
 
     private fun loadConfig() {
@@ -380,9 +390,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         unsaved = true
         main.removeCallbacks(save)
         main.postDelayed(save, 300)
-        bridge?.settings(new.poseSettings())
-        usb?.settings(new.poseSettings())
-        phone?.settings(new.poseSettings())
+        steerWith(new)
         if (change == ConfigChange.LIVE) {
             (drawing as? ScreensDrawer)?.update(new)
             input?.updateScreens(new.screens)
@@ -942,6 +950,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         }
         phone?.let { appendLine(it.tracker.statusLine(it.current)) }       // the phone's own sensor (12.5)
         appendLine("pan yaw=${"%.1f".format(pan.yaw)} pitch=${"%.1f".format(pan.pitch)} turns=${pan.turns}")
+        appendLine("steering " + listOf("usb" to usb, "phone" to phone, "bridge" to bridge).joinToString(" ") { (n, s) -> "$n=${s?.mode?.name?.lowercase() ?: "-"}" })
         web.all.forEach { appendLine(it.statusLine()) }      // web screens (9.2)
         docs.all.forEach { appendLine(it.statusLine()) }     // PDF screens (9.5)
         videos.all.forEach { appendLine(it.statusLine()) }   // video screens (9.3)
@@ -1049,7 +1058,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
             drawing?.sources?.let { list ->
                 if (list.isNotEmpty()) appendLine("sources=${list.size} settled=${list.count { it.settled }}")
                 drawing?.budget?.let {
-                    appendLine("uploadBudgetMs=${it.frameNanos / 1e6} uploadMBps=${"%.0f".format(1000 / it.nanosPerByte)}")
+                    appendLine("uploadBudgetMs=${it.frameNanos / 1e6} uploadMBps=${"%.0f".format(1000 / it.nanosPerByte)} ${it.storage.status()}")
                 }
                 for (src in list) {
                     val st = src.stats

@@ -108,6 +108,21 @@ class ArcDeskServiceTest {
         assertTrue(service.statusText(), "presentation=shown display=$id" in service.statusText())
     }
 
+    @Test fun aConfigReloadedAtStartReachesTheRunningTrackers() {
+        // the phone's sensor steers (L7), in anchored mode
+        addGlasses()
+        val f = java.io.File(context.filesDir, "config.json")
+        f.writeText(dev.arcdesk.core.Config(tracker = "phone", mode = "anchored").toJson())
+        val controller = Robolectric.buildService(ArcDeskService::class.java).create().startCommand(0, 1)
+        val service = controller.get()
+        assertTrue(service.statusText(), "steering usb=- phone=anchored bridge=-" in service.statusText())
+        // a new config file, and the app started again (as a check does): the tracker keeps running,
+        // and now draws locked. It used to stay anchored, so the head still moved the screens.
+        f.writeText(dev.arcdesk.core.Config(tracker = "phone", mode = "locked").toJson())
+        controller.startCommand(0, 2)
+        assertTrue(service.statusText(), "steering usb=- phone=locked bridge=-" in service.statusText())
+    }
+
     @Test fun stoppingTheServiceTakesThePresentationDown() {
         addGlasses()
         val controller = Robolectric.buildService(ArcDeskService::class.java).create().startCommand(0, 1)

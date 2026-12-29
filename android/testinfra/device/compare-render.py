@@ -185,7 +185,10 @@ def main() -> int:
         for name in a.case or list(CASES):
             cfg_file, changes, size, hud, scene = CASES[name]
             cfg = out / f"{name}-config.json"
-            cfg.write_text(json.dumps({**json.loads((REPO / cfg_file).read_text()), **changes}, indent=1) + "\n")
+            # a phone with the glasses: their sensor steers, so lock the screens in front (the
+            # desktop renders the same config, straight ahead, so both sides still agree)
+            phone = {} if serial.startswith("emulator-") else {"mode": "locked"}
+            cfg.write_text(json.dumps({**json.loads((REPO / cfg_file).read_text()), **changes, **phone}, indent=1) + "\n")
             dev = device_frame(cfg, size, serial, hud, scene)
             ref = desktop_frame(cfg, size, hud)
             r = compare(dev, ref)

@@ -72,6 +72,9 @@ class LiveSteering<T : HeadTracker>(
         if (modeChanged && s.mode != dev.arcdesk.core.Mode.LOCKED) pose.recenter()     // as the desktop's mode switch does
     }
 
+    /** The mode the view is drawn in (anchored, follow or locked). */
+    val mode: dev.arcdesk.core.Mode get() = synchronized(lock) { pose.settings.mode }
+
     /** The scene's centre moves to where the head points now. */
     fun recenter() = synchronized(lock) { pose.recenter() }
 

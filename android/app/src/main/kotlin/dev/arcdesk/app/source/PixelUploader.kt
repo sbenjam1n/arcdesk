@@ -18,6 +18,12 @@ import java.nio.ByteOrder
  * offset 0), so each block starts at a whole number of its own rows and is reached with
  * UNPACK_ROW_LENGTH = its width and UNPACK_SKIP_ROWS = its offset in rows. The copy is the only CPU
  * work; the transfer to the texture is asynchronous, and the ring lets it overlap the next frames.
+ *
+ * The PBOs get their storage one of two ways, whichever [PboStorage] measures as cheaper on this
+ * GPU: a whole frame's storage kept and mapped with "invalidate", or fresh storage of just the
+ * upload's size each time. Each way has its own ring, so trying one doesn't spoil the other's.
+ * (Also tried on the XP8's Adreno 508, and slower: mapping unsynchronised behind fences, uploading
+ * from CPU memory, and a ring of textures in case the driver copied a texture still in use.)
  */
 class PixelUploader(private val ringSize: Int = 3) {
     var texture = 0
@@ -26,8 +32,8 @@ class PixelUploader(private val ringSize: Int = 3) {
         private set
     var height = 0
         private set
-    private val pbos = IntArray(ringSize)
-    private var next = 0
+    private val whole = Ring(ringSize)
+    private val sized = Ring(ringSize)
     /** Time spent so far mapping the buffer, copying rows into it, and in the transfer calls (unmap included). */
     var mapNanos = 0L
         private set
@@ -44,12 +50,8 @@ class PixelUploader(private val ringSize: Int = 3) {
         height = h
         texture = Gl.texture2D()
         GLES30.glTexStorage2D(GLES30.GL_TEXTURE_2D, 1, GLES30.GL_RGBA8, w, h)
-        GLES30.glGenBuffers(ringSize, pbos, 0)
-        for (p in pbos) {
-            GLES30.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER, p)
-            GLES30.glBufferData(GLES30.GL_PIXEL_UNPACK_BUFFER, capacity(w, h), null, GLES30.GL_STREAM_DRAW)
-        }
-        GLES30.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER, 0)
+        whole.create()                              // storage comes with the first upload into each
+        sized.create()
         return true
     }
 
@@ -57,7 +59,7 @@ class PixelUploader(private val ringSize: Int = 3) {
      * Uploads [planned] (by [UploadPlan]: inside the frame) of [pixels], a [width]-wide ARGB array.
      * Returns the bytes copied.
      */
-    fun upload(pixels: IntArray, planned: List<Rect>): Long {
+    fun upload(pixels: IntArray, planned: List<Rect>, storage: PboStorage): Long {
         if (planned.isEmpty() || texture == 0) return 0
         var rects = planned
         var offsets = pack(rects)
@@ -66,18 +68,29 @@ class PixelUploader(private val ringSize: Int = 3) {
             offsets = pack(rects)!!
         }
         val used = offsets.last()
-        val pbo = pbos[next]
-        next = (next + 1) % ringSize
+        val mode = storage.next()
+        val ring = if (mode == PboStorage.Mode.WHOLE) whole else sized
+        val k = ring.take()
         val t0 = System.nanoTime()
-        GLES30.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER, pbo)
-        // Only the bytes in use; invalidating the buffer lets the driver hand out fresh memory
-        // instead of waiting for the GPU to finish with the last upload from it. On the XP8's
-        // Adreno 508 mapping and transfer each cost about 1.5 ms an upload whatever its size; mapping
-        // unsynchronized behind fences, or glTexSubImage2D from CPU memory, both cost more.
-        val mapped = GLES30.glMapBufferRange(
-            GLES30.GL_PIXEL_UNPACK_BUFFER, 0, used,
-            GLES30.GL_MAP_WRITE_BIT or GLES30.GL_MAP_INVALIDATE_BUFFER_BIT,
-        ) as ByteBuffer?
+        GLES30.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER, ring.ids[k])
+        var fresh = false
+        val mapped = if (mode == PboStorage.Mode.WHOLE) {
+            if (!ring.stored[k]) {
+                GLES30.glBufferData(GLES30.GL_PIXEL_UNPACK_BUFFER, capacity(width, height), null, GLES30.GL_STREAM_DRAW)
+                ring.stored[k] = true
+                fresh = true
+            }
+            // only the bytes in use; "invalidate" lets the driver hand out fresh memory instead of
+            // waiting for the GPU to finish with the last upload from this buffer
+            GLES30.glMapBufferRange(
+                GLES30.GL_PIXEL_UNPACK_BUFFER, 0, used,
+                GLES30.GL_MAP_WRITE_BIT or GLES30.GL_MAP_INVALIDATE_BUFFER_BIT,
+            ) as ByteBuffer?
+        } else {
+            // new storage, so nothing waits for the GPU and nothing needs invalidating
+            GLES30.glBufferData(GLES30.GL_PIXEL_UNPACK_BUFFER, used, null, GLES30.GL_STREAM_DRAW)
+            GLES30.glMapBufferRange(GLES30.GL_PIXEL_UNPACK_BUFFER, 0, used, GLES30.GL_MAP_WRITE_BIT) as ByteBuffer?
+        }
         if (mapped == null) {
             GLES30.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER, 0)
             throw IllegalStateException("glMapBufferRange failed: 0x${Integer.toHexString(GLES30.glGetError())}")
@@ -107,6 +120,9 @@ class PixelUploader(private val ringSize: Int = 3) {
         GLES30.glPixelStorei(GLES30.GL_UNPACK_SKIP_ROWS, 0)
         GLES30.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER, 0)
         val t3 = System.nanoTime()
+        storage.record(mode, t3 - t0, bytes, counted = !fresh)
+        // whole frames lost: give their storage back until the next probe
+        if (!storage.probing && storage.chosen == PboStorage.Mode.SIZED) whole.dropStorage()
         mapNanos += t1 - t0
         copyNanos += t2 - t1
         texNanos += t3 - t2
@@ -116,8 +132,8 @@ class PixelUploader(private val ringSize: Int = 3) {
     fun release() {
         Gl.deleteTexture(texture)
         texture = 0
-        if (pbos[0] != 0) GLES30.glDeleteBuffers(ringSize, pbos, 0)
-        pbos.fill(0)
+        whole.delete()
+        sized.delete()
         width = 0
         height = 0
     }
@@ -138,6 +154,36 @@ class PixelUploader(private val ringSize: Int = 3) {
         }
         out[rects.size] = off.toInt()
         return out
+    }
+
+    /** A ring of PBOs; [stored] says which hold a whole frame's storage ([PboStorage.Mode.WHOLE] only). */
+    private class Ring(val size: Int) {
+        val ids = IntArray(size)
+        val stored = BooleanArray(size)
+        private var next = 0
+
+        fun create() {
+            GLES30.glGenBuffers(size, ids, 0)
+            stored.fill(false)
+        }
+
+        fun take(): Int = next.also { next = (next + 1) % size }
+
+        fun dropStorage() {
+            if (stored.none { it }) return
+            for (i in ids.indices) if (stored[i]) {
+                GLES30.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER, ids[i])
+                GLES30.glBufferData(GLES30.GL_PIXEL_UNPACK_BUFFER, 0, null, GLES30.GL_STREAM_DRAW)
+                stored[i] = false
+            }
+            GLES30.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER, 0)
+        }
+
+        fun delete() {
+            if (ids[0] != 0) GLES30.glDeleteBuffers(size, ids, 0)
+            ids.fill(0)
+            stored.fill(false)
+        }
     }
 
     companion object {
