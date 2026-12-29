@@ -70,6 +70,7 @@ class PanelView(
         setBackgroundColor(Colours.BG)
         val root = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; setPadding(dp(8), dp(4), dp(8), dp(8)) }
         note.setTextColor(Colours.WARN)
+        note.setText(R.string.panel_needs_service)
         root.addView(note)
         root.addView(bar(
             button(R.string.recenter, "action.recenter") { service()?.recenter() },
@@ -121,19 +122,28 @@ class PanelView(
         addView(root)
     }
 
-    /** Called twice a second while the panel shows: follows the service's config and the head. */
+    /**
+     * Called twice a second while the panel shows: follows the service's config and the head. Only
+     * what changed is set: Android 10 reports every setText to accessibility as a change, so setting
+     * the same text twice a second kept screen readers (and `uiautomator`) from ever seeing it idle.
+     */
     fun refresh() {
         val s = service()
-        note.visibility = if (s == null) View.VISIBLE else View.GONE
-        note.setText(R.string.panel_needs_service)
+        val noteShows = if (s == null) View.VISIBLE else View.GONE
+        if (note.visibility != noteShows) note.visibility = noteShows
         if (s == null) return
         val c = s.currentConfig
         if (c != cfg) load(c)
         map.headYaw = s.headYaw
         map.fovH = fovFromDiagonal(c.fovDiagonal, if (c.stereo) 1920.0 / 1080 else 16.0 / 9).first
-        hide.setText(if (s.hidden) R.string.show_screens else R.string.hide_screens)
-        stereo.setText(if (c.stereo) R.string.stereo_on else R.string.stereo_off)
-        for ((m, b) in modes) b.setTextColor(if (m == c.mode) Colours.ACCENT else Colours.TEXT)
+        hide.setIfChanged(if (s.hidden) R.string.show_screens else R.string.hide_screens)
+        stereo.setIfChanged(if (c.stereo) R.string.stereo_on else R.string.stereo_off)
+        for ((m, b) in modes) (if (m == c.mode) Colours.ACCENT else Colours.TEXT).let { if (b.currentTextColor != it) b.setTextColor(it) }
+    }
+
+    private fun TextView.setIfChanged(res: Int) {
+        val t = context.getString(res)
+        if (text.toString() != t) text = t
     }
 
     private fun load(c: Config) {

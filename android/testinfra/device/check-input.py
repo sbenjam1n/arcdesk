@@ -151,7 +151,7 @@ def main() -> int:
         # a clean app: secrets and host keys from other checks (a stored password for "box") must not count
         cr.shell(f"am force-stop {PKG}")
         cr.shell(f"pm clear {PKG}")
-        cr.shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
+        cr.shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS 2>/dev/null || true")     # Android 13 and later only
         cr.shell(f"run-as {PKG} mkdir -p files")
         cr.adb("shell", f"run-as {PKG} sh -c 'cat > files/config.json'", stdin=json.dumps(cfg).encode())
         cr.adb("shell", f"run-as {PKG} sh -c 'cat > files/replay.adim'", stdin=(cr.REPO / "testdata/recordings/sim_golden.adim").read_bytes())

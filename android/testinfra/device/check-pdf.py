@@ -220,7 +220,7 @@ def main() -> int:
     try:
         cr.shell(f"am force-stop {PKG}")
         cr.shell(f"pm clear {PKG}")
-        cr.shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
+        cr.shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS 2>/dev/null || true")     # Android 13 and later only
         cr.shell(f"run-as {PKG} mkdir -p files")
         cfg = {"mode": "anchored", "screens": [{"name": "Manual", "source": f"pdf:{url}"}]}      # the default size
         cr.adb("shell", f"run-as {PKG} sh -c 'cat > files/config.json'", stdin=json.dumps(cfg).encode())
@@ -330,15 +330,17 @@ PICKERS = ("com.google.android.documentsui", "com.android.documentsui")
 
 
 def dump() -> str:
-    cr.shell("uiautomator dump /sdcard/arcdesk-ui.xml")
-    return cr.shell("cat /sdcard/arcdesk-ui.xml")
+    """The screen's views as uiautomator gives them; "" when it can't (it never saw the screen idle).
+    The old file goes first, so a failed dump doesn't read as the screen before."""
+    cr.shell("rm -f /sdcard/arcdesk-ui.xml; uiautomator dump /sdcard/arcdesk-ui.xml >/dev/null 2>&1 || true")
+    return cr.shell("cat /sdcard/arcdesk-ui.xml 2>/dev/null || true")
 
 
 def node(xml: str, pattern: str):
     """The centre of the first node whose text or description matches [pattern]."""
     for tag in re.findall(r"<node [^>]*>", xml):
         attrs = dict(re.findall(r'([\w-]+)="([^"]*)"', tag))
-        if any(re.search(pattern, attrs.get(k, "")) for k in ("text", "content-desc")):
+        if any(re.search(pattern, attrs.get(k, ""), re.IGNORECASE) for k in ("text", "content-desc")):     # Android 10: "START NOW"
             b = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", attrs.get("bounds", ""))
             if b:
                 x0, y0, x1, y1 = (int(v) for v in b.groups())

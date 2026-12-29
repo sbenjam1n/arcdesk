@@ -213,6 +213,7 @@ document.querySelectorAll('#modes button').forEach(b => b.onclick = () => {
 // ------------------------------------------------------------- top-down map
 const cv = document.getElementById('map'), ctx = cv.getContext('2d');
 const SCALE = () => cv.height / 4.2;   // px per metre
+const NEAR = 0.4, FAR = 6.0;           // a drag's distance limits, metres: the distance slider's range
 const ORIGIN = () => [cv.width / 2, cv.height - 40];
 function toPx(x, z) { const [ox, oy] = ORIGIN(), s = SCALE(); return [ox + x * s, oy + z * s]; }
 function fromPx(px, py) { const [ox, oy] = ORIGIN(), s = SCALE(); return [(px - ox) / s, (py - oy) / s]; }
@@ -240,6 +241,8 @@ function drawMap() {
   for (let r = 1; r <= 6; r++) { ctx.beginPath(); ctx.arc(ox, oy, r * s, Math.PI, 2 * Math.PI); ctx.stroke(); }
   ctx.fillStyle = '#3b4655'; ctx.font = '12px sans-serif';
   for (let r = 1; r <= 4; r++) ctx.fillText(r + ' m', ox + 4, oy - r * s - 4);
+  // the nearest a dragged screen goes: nearer, it only turns about the viewer
+  ctx.setLineDash([3, 3]); ctx.beginPath(); ctx.arc(ox, oy, NEAR * s, Math.PI, 2 * Math.PI); ctx.stroke(); ctx.setLineDash([]);
   // field of view cone
   const fovh = (status && status.render_size) ? hfov() : 40;
   const yaw = status ? status.head.yaw : 0;
@@ -282,10 +285,12 @@ cv.onpointerdown = e => { const [x, y] = evPos(e); const i = pick(x, y); if (i !
 cv.onpointermove = e => {
   if (!dragging) { const [x, y] = evPos(e); cv.style.cursor = pick(x, y) !== null ? 'grab' : 'default'; return; }
   const [px, py] = evPos(e), [x, z] = fromPx(px, py), sc = cfg.screens[dragging.i];
-  const dist = Math.max(0.4, Math.hypot(x, z));
+  const dist = Math.min(FAR, Math.max(NEAR, Math.hypot(x, z)));
   const ratio = dist / sc.distance;
   sc.yaw = Math.round(Math.atan2(x, -z) * 180 / Math.PI * 2) / 2;
-  sc.width *= ratio; sc.distance = dist;   // keep apparent size while moving in depth
+  // keep the apparent size while moving in depth: no width limit here, or a narrow screen
+  // would stop shrinking on the way in and grow on the glasses (the phone's map does the same)
+  sc.width *= ratio; sc.distance = dist;
   screenRows.forEach(r => r.sync()); drawMap(); queueSend(['screens']);
 };
 cv.onpointerup = () => { dragging = null; drawMap(); };

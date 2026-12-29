@@ -4,6 +4,7 @@ import dev.arcdesk.core.AxisMap
 import dev.arcdesk.core.Capability
 import dev.arcdesk.core.HeadTracker
 import dev.arcdesk.core.TrackerOutput
+import kotlin.math.roundToLong
 
 /** Why direct access to the glasses' motion sensor can fail (index R§26.1). */
 enum class UsbFailure(val text: String) {
@@ -87,6 +88,33 @@ class UsbGlassesTracker(
     /** Samples a second over the last whole second of streaming (kept after it stops). */
     @Volatile var rateHz = 0.0
         private set
+    /**
+     * The glasses' own sample rate, by their timestamps: one over the mean step between samples that
+     * came one after another, over the same window as [rateHz]. With nothing lost and the two clocks
+     * agreeing, it equals [rateHz].
+     */
+    @Volatile var clockHz = 0.0
+        private set
+    /**
+     * Samples lost on the way, from the glasses' timestamps: a sample more than 1.5 steps after the
+     * one before stands for the ones missing between them. The step is the median of the last
+     * clean ones, so gaps don't stretch it.
+     */
+    @Volatile var lost = 0L
+        private set
+    private var steps = 0L                      // samples one step after the one before, this stream
+    private var stepSeconds = 0.0               // and their dt summed
+    private val recent = DoubleArray(32)        // the last clean steps (reader thread only)
+    private val sorted = DoubleArray(32)
+    private var recentN = 0
+    private var recentAt = 0
+
+    private fun typicalStep(): Double {
+        if (recentN < 3) return 0.0
+        recent.copyInto(sorted, 0, 0, recentN)
+        sorted.sort(0, recentN)
+        return sorted[recentN / 2]
+    }
 
     private val seen = LinkedHashMap<UsbFailure, String>()
 
@@ -438,6 +466,12 @@ class UsbGlassesTracker(
         var lastPoke = lastData
         var windowStart = lastData
         var windowSamples = samples
+        steps = 0
+        stepSeconds = 0.0
+        recentN = 0
+        recentAt = 0
+        var windowSteps = 0L
+        var windowStepSeconds = 0.0
         try {
             while (running && !done()) {
                 val n = r.readOnce(200) { f -> deliver(f, proto) }
@@ -464,8 +498,12 @@ class UsbGlassesTracker(
                 }
                 if (now - windowStart >= 1_000_000_000L) {
                     rateHz = (samples - windowSamples) * 1e9 / (now - windowStart)
+                    val sec = stepSeconds - windowStepSeconds
+                    clockHz = if (sec > 0) (steps - windowSteps) / sec else 0.0
                     windowStart = now
                     windowSamples = samples
+                    windowSteps = steps
+                    windowStepSeconds = stepSeconds
                 }
             }
         } finally {
@@ -480,6 +518,17 @@ class UsbGlassesTracker(
         for (o in proto.handle(frame, t)) {
             if (o is TrackerOutput.Imu) {
                 samples++
+                val dt = o.sample.dt
+                val step = typicalStep()
+                if (step > 0 && dt > 1.5 * step) {
+                    lost += (dt / step).roundToLong() - 1
+                } else if (dt > 0) {
+                    steps++
+                    stepSeconds += dt
+                    recent[recentAt] = dt
+                    recentAt = (recentAt + 1) % recent.size
+                    if (recentN < recent.size) recentN++
+                }
                 sink(TrackerOutput.Imu(axes.apply(o.sample)))
             } else {
                 sink(o)
@@ -495,7 +544,8 @@ class UsbGlassesTracker(
         val d = device
         val f = failures.keys.joinToString(",") { it.name }.ifEmpty { "-" }
         return "usb usbState=${state.name.lowercase()} usbDevice=${d?.ids ?: "-"} usbProtocol=${protocol ?: "-"} usbLevel=$level" +
-            " usbMethod=$method usbInterface=$iface usbRateHz=${"%.0f".format(if (connected) rateHz else 0.0)} usbSamples=$samples" +
+            " usbMethod=$method usbInterface=$iface usbRateHz=${"%.0f".format(if (connected) rateHz else 0.0)}" +
+            " usbClockHz=${"%.1f".format(if (connected) clockHz else 0.0)} usbLost=$lost usbSamples=$samples" +
             " usbFrames=$frames usbShortReads=$shortReads usbResyncs=$resyncs usbReadErrors=$readErrors usbTimeouts=$timeouts" +
             " usbPrompts=$prompts usbReclaims=$reclaims usbImuOn=$imuOnResends usbFailures=$f"
     }

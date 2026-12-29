@@ -55,12 +55,12 @@ class UsbProbe(
             if (finished) {
                 // what the driver had reached, before stopping it turns the sensor off and lets go
                 val rate = if (streaming && now > streamingAt) (t.samples - samplesAt) * 1e9 / (now - streamingAt) else 0.0
-                end = Snapshot(t.state, streaming, t.level, t.method, t.iface, rate)
+                end = Snapshot(t.state, streaming, t.level, t.method, t.iface, rate, if (streaming) t.clockHz else 0.0)
                 t.stop()
             }
             finished
         }
-        val e = end ?: Snapshot(t.state, false, t.level, t.method, t.iface, 0.0)
+        val e = end ?: Snapshot(t.state, false, t.level, t.method, t.iface, 0.0, 0.0)
         val streamed = e.streamed
         val failures = t.failures.map { (f, note) -> FailureReport(f.name, f.text, note) }
         val result = when {
@@ -81,6 +81,8 @@ class UsbProbe(
             method = if (streamed) e.method else null,
             iface = if (streamed) e.iface else null,
             rateHz = Math.round(e.rateHz * 10) / 10.0,
+            clockHz = Math.round(e.clockHz * 10) / 10.0,
+            lost = t.lost,
             samples = t.samples,
             frames = t.frames,
             shortReads = t.shortReads,
@@ -98,7 +100,9 @@ class UsbProbe(
         )
     }
 
-    private class Snapshot(val state: State, val streamed: Boolean, val level: String, val method: String, val iface: Int, val rateHz: Double)
+    private class Snapshot(
+        val state: State, val streamed: Boolean, val level: String, val method: String, val iface: Int, val rateHz: Double, val clockHz: Double,
+    )
 
     companion object {
         val json = Json { prettyPrint = true; encodeDefaults = true }
@@ -193,6 +197,10 @@ data class UsbProbeReport(
     val method: String? = null,
     @SerialName("interface") val iface: Int? = null,
     @SerialName("rate_hz") val rateHz: Double = 0.0,
+    /** The glasses' own rate, by their timestamps (the last second); 0 if not streaming. */
+    @SerialName("clock_hz") val clockHz: Double = 0.0,
+    /** Samples lost on the way, from gaps in the glasses' timestamps. */
+    val lost: Long = 0,
     val samples: Long = 0,
     val frames: Long = 0,
     @SerialName("short_reads") val shortReads: Long = 0,
@@ -216,7 +224,10 @@ data class UsbProbeReport(
         if (phone.isNotEmpty()) appendLine("Phone: " + phone.entries.joinToString(", ") { "${it.key} ${it.value}" })
         appendLine("Glasses: ${glasses?.let { "$it ($protocol)" } ?: "none found"}")
         appendLine(
-            "Result: $result" + if (result == "streaming") " at $level ($method, interface $iface), ${"%.0f".format(rateHz)} samples/s" else "",
+            "Result: $result" + if (result == "streaming") {
+                " at $level ($method, interface $iface), ${"%.0f".format(rateHz)} samples/s" +
+                    if (clockHz > 0) " (the glasses' clock: ${"%.0f".format(clockHz)}/s)" else ""
+            } else "",
         )
         if (failures.isEmpty()) appendLine("Failures: none")
         else {
@@ -232,7 +243,7 @@ data class UsbProbeReport(
                 )
             }
         }
-        appendLine("Counts: $samples samples, $frames reports, $shortReads short reads, $resyncs resyncs, $prompts permission prompts, $reclaims claims again")
+        appendLine("Counts: $samples samples, $lost lost, $frames reports, $shortReads short reads, $resyncs resyncs, $prompts permission prompts, $reclaims claims again")
         appendLine("L2: Shizuku ${if (l2.shizuku) "installed" else "not installed"}, root ${if (l2.root) "found" else "not found"} (L2 isn't built yet, so not tried)")
         appendLine("Next:")
         for (n in next) appendLine("  - $n")

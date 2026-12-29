@@ -55,8 +55,9 @@ class SliderRow(context: Context, val slider: Slider, tag: String, private val o
         addView(value, LayoutParams(dp(56), LayoutParams.WRAP_CONTENT))
     }
 
+    /** Shows [v]; one outside the slider's range (a screen dragged on the map) shows as it is, the bar at its end. */
     fun set(v: Double) {
         bar.progress = slider.stepOf(v)
-        value.text = slider.format(slider.snap(v))
+        value.text = slider.format(if (v < slider.min || v > slider.max) v else slider.snap(v))
     }
 }

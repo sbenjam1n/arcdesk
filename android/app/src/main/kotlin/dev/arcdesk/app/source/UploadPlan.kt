@@ -37,6 +37,29 @@ object UploadPlan {
     }
 
     /**
+     * [planned] reordered to start at row [y] and wrap round to the top: what lies at or below [y]
+     * first (a rectangle across it is cut there), then what lies above. A source whose changes don't
+     * fit a frame carries on next frame from where it stopped; planning from the top each frame
+     * would never reach the bottom of a screen that changes all over every frame (a video, a scroll).
+     */
+    fun from(planned: List<Rect>, y: Int): List<Rect> {
+        if (y <= 0) return planned
+        val below = ArrayList<Rect>()
+        val above = ArrayList<Rect>()
+        for (r in planned) {
+            when {
+                r.y >= y -> below.add(r)
+                r.bottom <= y -> above.add(r)
+                else -> {
+                    below.add(Rect(r.x, y, r.w, r.bottom - y))
+                    above.add(Rect(r.x, r.y, r.w, y - r.y))
+                }
+            }
+        }
+        return below + above
+    }
+
+    /**
      * Splits [planned] into what fits in [maxBytes] now and what waits for a later frame. The
      * rectangle that doesn't fit is cut between rows. Something is always taken, even with no budget
      * left: the first rectangle, up to [minRows] rows. A typed character or a cursor goes through at

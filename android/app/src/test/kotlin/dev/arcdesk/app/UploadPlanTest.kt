@@ -106,6 +106,43 @@ class UploadPlanTest {
         }
     }
 
+    @Test fun resumingAtARowPutsWhatIsBelowFirstAndCutsWhatCrossesIt() {
+        val a = Rect(0, 0, 100, 10)
+        val b = Rect(0, 100, 200, 50)
+        val c = Rect(500, 500, 10, 10)
+        assertEquals(listOf(a, b, c), UploadPlan.from(listOf(a, b, c), 0))
+        assertEquals(listOf(Rect(0, 120, 200, 30), c, a, Rect(0, 100, 200, 20)), UploadPlan.from(listOf(a, b, c), 120))
+        assertEquals(listOf(a, b, c), UploadPlan.from(listOf(a, b, c), 2000))      // past the bottom: from the top
+        val planned = listOf(a, b, c)
+        for (y in listOf(5, 100, 149, 505)) {
+            val r = UploadPlan.from(planned, y)
+            assertEquals(planned.sumOf { it.area }, r.sumOf { it.area })
+            assertCovers(planned, r)
+        }
+    }
+
+    /**
+     * A screen that changes all over every frame, with a budget for a tenth of it a frame (the
+     * XP8's GPU against the test pattern): every row is uploaded within ten frames, over and over.
+     * Planning from the top each time only ever reached the top tenth.
+     */
+    @Test fun aScreenChangingAllOverEveryFrameIsUploadedRoundAndRound() {
+        val w = 1920
+        val h = 1080
+        val budget = w * 4L * (h / 10)
+        val lastUpload = IntArray(h) { -1 }
+        var dirty = listOf<Rect>()
+        var resume = 0
+        for (frame in 0 until 60) {
+            dirty = dirty + Rect(0, 0, w, h)                // the producer changed everything again
+            val (now, later) = UploadPlan.take(UploadPlan.from(UploadPlan.plan(dirty, w, h), resume), budget)
+            for (r in now) for (y in r.y until r.bottom) lastUpload[y] = frame
+            dirty = later
+            resume = later.firstOrNull()?.y ?: 0
+            if (frame >= 10) assertTrue("row ${lastUpload.indexOfFirst { it < frame - 10 }} not uploaded in ten frames by frame $frame", lastUpload.all { it >= frame - 10 })
+        }
+    }
+
     private fun assertCovers(dirty: List<Rect>, plan: List<Rect>) {
         for (d in dirty) for (y in d.y until d.bottom) for (x in d.x until d.right) {
             assertTrue("($x, $y) of $d not covered", plan.any { x >= it.x && x < it.right && y >= it.y && y < it.bottom })

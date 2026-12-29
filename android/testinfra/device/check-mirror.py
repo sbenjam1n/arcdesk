@@ -55,9 +55,29 @@ def mirror() -> dict:
 
 
 def fgs() -> int:
-    """The service's foreground types (0x10 a connected device, 0x20 media projection)."""
+    """The service's foreground types (0x10 a connected device, 0x20 media projection); -1 where
+    Android doesn't show them (Android 10 prints no `types=`). They matter from Android 14 on."""
     m = re.search(r"types=0x([0-9a-f]+)", cr.shell(f"dumpsys activity services {PKG}"))
     return int(m.group(1), 16) if m else -1
+
+
+def types_are(types: int, want: int) -> bool:
+    return types == want or types == -1
+
+
+def portrait():
+    """Holds the phone upright for the check (the mirror screen is the phone's shape, from `wm size`)
+    and returns what puts the rotation settings back."""
+    auto = cr.shell("settings get system accelerometer_rotation").strip()
+    rot = cr.shell("settings get system user_rotation").strip()
+    cr.shell("settings put system accelerometer_rotation 0")
+    cr.shell("settings put system user_rotation 0")
+    time.sleep(1.5)
+
+    def restore():
+        for k, v in (("user_rotation", rot), ("accelerometer_rotation", auto)):
+            cr.shell(f"settings delete system {k}" if v in ("", "null") else f"settings put system {k} {v}")
+    return restore
 
 
 def until(what: str, ok, seconds: float = 15):
@@ -82,8 +102,15 @@ def glasses_shot() -> np.ndarray:
     return cr.screenshot(cr.status(), (1920, 1080))[:, :, :3].astype(int)
 
 
+BLOCK = 8
+
+
 def match(glasses: np.ndarray, phone: np.ndarray) -> tuple[float, list]:
-    """The screen's part of the glasses' picture (what isn't black) against the phone, scaled to it."""
+    """The screen's part of the glasses' picture (what isn't black) against the phone, scaled to it,
+    compared in blocks of [BLOCK] glasses pixels. The glasses shrink the phone's screen about 2.4
+    times with no mipmaps (an external texture has none) and sharpen it, so small text aliases: on
+    the XP8 the same picture correlates 0.80 pixel by pixel and 0.94 in 8-pixel blocks, a stale one
+    0.35."""
     lum = glasses.mean(axis=2)
     rows = np.where((lum > 6).sum(axis=1) > 20)[0]
     cols = np.where((lum > 6).sum(axis=0) > 20)[0]
@@ -97,9 +124,15 @@ def match(glasses: np.ndarray, phone: np.ndarray) -> tuple[float, list]:
     xs = np.linspace(0, p.shape[1], crop.shape[1] + 1).astype(int)
     small = np.add.reduceat(np.add.reduceat(p, ys[:-1], axis=0), xs[:-1], axis=1)
     small /= np.outer(np.diff(ys), np.diff(xs))
+    crop, small = blocks(crop), blocks(small)
     a, b = crop.ravel() - crop.mean(), small.ravel() - small.mean()
     r = float((a * b).sum() / np.sqrt((a * a).sum() * (b * b).sum()))
     return r, [int(x0), int(y0), int(x1 - x0), int(y1 - y0)]
+
+
+def blocks(a: np.ndarray) -> np.ndarray:
+    h, w = a.shape[0] // BLOCK * BLOCK, a.shape[1] // BLOCK * BLOCK
+    return a[:h, :w].reshape(h // BLOCK, BLOCK, w // BLOCK, BLOCK).mean(axis=(1, 3))
 
 
 def ask(check) -> bool:
@@ -146,9 +179,10 @@ def main() -> int:
     pw, ph = (int(v) for v in size.split("x"))
     cr.shell(f"am force-stop {PKG}")
     cr.shell(f"pm clear {PKG}")
-    cr.shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
+    cr.shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS 2>/dev/null || true")     # Android 13 and later only
     cr.shell(f"run-as {PKG} mkdir -p files")
-    cfg = {"mode": "anchored", "screens": [{"name": "Phone", "source": "mirror", "width_px": pw, "height_px": ph, "width": 0.28}]}
+    # locked: the screen stays in view however the head turns (a real sensor moves; the emulator's doesn't)
+    cfg = {"mode": "locked", "screens": [{"name": "Phone", "source": "mirror", "width_px": pw, "height_px": ph, "width": 0.28}]}
     cr.adb("shell", f"run-as {PKG} sh -c 'cat > files/config.json'", stdin=json.dumps(cfg).encode())
     cr.shell(f"am start -S -W -n {PKG}/.MainActivity --ez start true --es tab panel")
     m = until("the mirror screen", lambda m: m if m.get("state") else None)
@@ -158,12 +192,13 @@ def main() -> int:
         return 1
     m = until("capturing", lambda m: m if m.get("state") == "running" and int(m.get("frames", "0")) > 0 else None)
     types = fgs()
-    check("consent starts the capture", m["showing"] == "true" and types == 0x30,
+    check("consent starts the capture", m["showing"] == "true" and types_are(types, 0x30),
           f"{m['state']}, {m['frames']} frames; foreground types {types:#x} (connected device and media projection)")
 
     time.sleep(1.5)
     g, p = glasses_shot(), phone_shot()
     cp.cv.write_png(args.out / "glasses.png", g.astype(np.uint8))
+    cp.cv.write_png(args.out / "phone.png", p.astype(np.uint8))
     r1, box = match(g, p)
     check("the glasses show the phone", r1 > 0.9, f"correlation {r1:.3f} with the phone's screenshot; the screen at {box} on the picture")
 
@@ -172,10 +207,12 @@ def main() -> int:
     time.sleep(2.0)
     g2, p2 = glasses_shot(), phone_shot()
     cp.cv.write_png(args.out / "glasses-status.png", g2.astype(np.uint8))
+    cp.cv.write_png(args.out / "phone-status.png", p2.astype(np.uint8))
     r2, _ = match(g2, p2)
     stale, _ = match(g2, p)
     changed = float(np.abs(g2 - g).mean())
-    check("it follows the phone", r2 > 0.9 and changed > 1.0 and r2 > stale,
+    # the status tab's counters move between the two screenshots: a little lower than a still picture
+    check("it follows the phone", r2 > 0.85 and changed > 1.0 and r2 > stale + 0.3,
           f"correlation {r2:.3f} with the new screenshot ({stale:.3f} with the old); the picture changed by {changed:.1f}")
 
     src = m2 = mirror()
@@ -214,7 +251,7 @@ def main() -> int:
         fps = float(cr.status().get("fps", "0"))
         types = fgs()
         check("stopping from the status bar stops the mirror; the glasses go on", pos is not None and st.get("showing") == "false"
-              and types == 0x10 and PKG not in cr.shell("dumpsys media_projection") and fps > 50,
+              and types_are(types, 0x10) and PKG not in cr.shell("dumpsys media_projection") and fps > 50,
               f"{st.get('state')}; foreground types {types:#x}; the glasses at {fps:.0f} fps")
         starts = st.get("starts")
         again = ask(check) and until("capturing again", lambda m: m if m.get("state") == "running" and m.get("starts") != starts else None)
@@ -228,7 +265,7 @@ def main() -> int:
     now = PKG in cr.shell("dumpsys media_projection")
     gone = mirror().get("state") is None
     types = fgs()
-    check("removing the screen ends the capture", was and not now and gone and types == 0x10,
+    check("removing the screen ends the capture", was and not now and gone and types_are(types, 0x10),
           f"a projection for the app before: {was}, after: {now}; mirror status gone: {gone}; foreground types {types:#x}")
 
     (args.out / "result.json").write_text(json.dumps(result, indent=2))
@@ -237,4 +274,9 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    restore = portrait()
+    try:
+        rc = main()
+    finally:
+        restore()
+    sys.exit(rc)

@@ -15,6 +15,10 @@ class SourceStats {
     @Volatile var waitNanos = 0L; internal set
     /** Frames in which some of the changes had to wait for a later frame ([UploadBudget]). */
     @Volatile var deferred = 0L; internal set
+    /** Of [updateNanos], for pixel uploads: mapping the buffer, copying the rows into it, and the transfer calls. */
+    @Volatile var mapNanos = 0L; internal set
+    @Volatile var copyNanos = 0L; internal set
+    @Volatile var texNanos = 0L; internal set
     /**
      * CRC-32 of the texture as read back from the GPU, over each pixel's red, green and blue bytes
      * row by row (tests compare it with the server's pixels); null until [SceneRenderer] is asked.

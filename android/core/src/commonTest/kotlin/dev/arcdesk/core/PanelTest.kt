@@ -113,6 +113,19 @@ class PanelTest {
         val close = map.drag(ahead, 451.0, 579.0)
         assertEquals(0.4, close.distance)
         assertTrue(abs(close.yaw * 2 - kotlin.math.round(close.yaw * 2)) < 1e-9)
+        // a narrow screen (a phone's, 0.28 m at 1.6 m) keeps its apparent size all the way in: it
+        // used to stop shrinking at 0.2 m wide, 1.14 m away, and grow on the glasses from there
+        val phone = ahead.copy(width = 0.28, distance = 1.6)
+        for (d in listOf(1.6, 1.2, 1.0, 0.8, 0.6, 0.4)) {
+            val m = map.drag(phone, 450.0, 580.0 - d * s)
+            assertEquals(d, m.distance, 1e-9)
+            assertEquals(0.28 / 1.6, m.width / m.distance, 0.002, "apparent size at $d m")
+        }
+        // nearer than 0.4 m it turns about the viewer at 0.4 m, at the same size
+        val turned = map.drag(phone, 450.0 + 0.2 * s, 580.0 - 0.2 * s)
+        assertEquals(0.4, turned.distance)
+        assertEquals(45.0, turned.yaw)
+        assertEquals(0.07, turned.width, 1e-9)
         assertEquals(1.2, map.resize(ahead, 1.2).width)
         assertEquals(0.2, map.resize(ahead, 0.01).width)
     }

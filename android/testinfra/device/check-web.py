@@ -115,7 +115,7 @@ def main() -> int:
     try:
         cr.shell(f"am force-stop {PKG}")
         cr.shell(f"pm clear {PKG}")
-        cr.shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
+        cr.shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS 2>/dev/null || true")     # Android 13 and later only
         cr.shell(f"run-as {PKG} mkdir -p files")
         cfg = {"mode": "anchored", "screens": [{"name": "Web", "source": f"web:{url}", "distance": 1.6, "width": 1.0}]}
         cr.adb("shell", f"run-as {PKG} sh -c 'cat > files/config.json'", stdin=json.dumps(cfg).encode())

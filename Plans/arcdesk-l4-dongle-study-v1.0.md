@@ -2,7 +2,7 @@
 
 Version: 1.0, 2026-12-27
 Status: Paper study. Nothing is built or ordered.
-For: execution plan task 6.5 (`Plans/arcdesk-android-execution-plan-v1.47.md`); index section 26.2 (L4), risk R13, decision D13 (`Plans/arcdesk-android-implementation-v1.38.md`).
+For: execution plan task 6.5 (`Plans/arcdesk-android-execution-plan-v1.48.md`); index section 26.2 (L4), risk R13, decision D13 (`Plans/arcdesk-android-implementation-v1.39.md`).
 
 ## 1. Summary
 
@@ -153,7 +153,7 @@ For G1: a XIAO ESP32S3 or similar and a USB-C breakout, about $15. For compariso
 ## 9. Open questions
 
 1. Do the glasses' sensors stream at full speed (G1)? Nothing in our data says either way: the RayNeo's recorded descriptor details are its vendor HID interface only.
-2. Does the glasses' audio use USB or DisplayPort (G2)? The probe's device list answers this the first time it runs with the glasses on the XP8 (7.1).
+2. ~~Does the glasses' audio use USB or DisplayPort (G2)? The probe's device list answers this the first time it runs with the glasses on the XP8 (7.1).~~ **[2026-12-28, execution plan v1.48]** DisplayPort. On the XP8 the glasses' only USB interface is the sensor's HID (interface 0), and their audio plays as HDMI audio. Music played clean while the sensor streamed at 500/s. So G2's audio part passes. Any buttons sent over USB come in on that same HID interface; that wasn't checked. See `Plans/hardware/xp8-rayneo-2026-12-28.md`.
 3. Can the user's pass-through charging adapter (Q-6, 7.6) be a starting point (option B)?
 4. What connection interval does the XP8 (Android 10) actually give? Measure it during the L5 work (6.2 and 6.3); the same client serves L4.
 

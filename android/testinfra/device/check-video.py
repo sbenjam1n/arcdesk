@@ -128,9 +128,10 @@ def main() -> int:
     try:
         cr.shell(f"am force-stop {PKG}")
         cr.shell(f"pm clear {PKG}")
-        cr.shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
+        cr.shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS 2>/dev/null || true")     # Android 13 and later only
         cr.shell(f"run-as {PKG} mkdir -p files")
-        cfg = {"mode": "anchored", "screens": [{"name": "Clip", "source": f"video:{url}"}]}       # the default size
+        # locked: the screen stays in view however the head turns (a real sensor moves; the emulator's doesn't)
+        cfg = {"mode": "locked", "screens": [{"name": "Clip", "source": f"video:{url}"}]}       # the default size
         cr.adb("shell", f"run-as {PKG} sh -c 'cat > files/config.json'", stdin=json.dumps(cfg).encode())
         cr.shell(f"am start -S -W -n {PKG}/.MainActivity --ez start true --es tab input")
         v = until("playing", lambda v: v if v.get("state") in ("playing", "failed") and int(v.get("shown", "0")) > 0 or v.get("state") == "failed" else None, 30)
@@ -165,6 +166,9 @@ def main() -> int:
 
         x0, y0, x1, y1 = ci.trackpad_bounds()
         cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+        # from the start: paused near the end, playing on would loop round (a slower phone gets here later)
+        cr.shell("input keyevent KEYCODE_MOVE_HOME")
+        until("back at the start", lambda v: v if int(v.get("posMs", "99999")) < 3000 else None)
         cr.shell("input keyevent KEYCODE_SPACE")
         until("paused", lambda v: v if v.get("state") == "paused" else None)
         p1 = pos()

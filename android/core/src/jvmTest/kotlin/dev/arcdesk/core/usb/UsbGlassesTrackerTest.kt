@@ -64,6 +64,25 @@ class UsbGlassesTrackerTest {
         assertEquals(0, bus.prompts)
     }
 
+    @Test fun samplesLostOnTheWayAreCountedByTheGlassesTimestamps() {
+        // every tenth report never arrives: the phone gets 450 a second, the glasses still send 500
+        bus.plug(Devices.rayneoGlasses(clock).apply { dropEvery = 10 })
+        runUntil { tracker.samples >= 2700 }
+        assertEquals(450.0, tracker.rateHz, 2.0)
+        assertEquals(500.0, tracker.clockHz, 0.1)
+        val sent = Frames.rayneoIndex(samples().last().gyro.x).roundToInt() + 1
+        assertEquals((sent - tracker.samples).toDouble(), tracker.lost.toDouble(), 1.0)
+        assertTrue(tracker.lost in 290..310, tracker.lost.toString())
+        assertTrue(" usbLost=${tracker.lost} usbSamples=" in tracker.statusLine(), tracker.statusLine())   // rates show 0 once stopped
+    }
+
+    @Test fun nothingLostWhenEveryReportArrives() {
+        bus.plug(Devices.rayneoGlasses(clock))
+        runUntil { tracker.samples >= 1500 }
+        assertEquals(0L, tracker.lost)
+        assertEquals(tracker.rateHz, tracker.clockHz, 1.0)
+    }
+
     @Test fun stoppingTurnsTheSensorOffAndLetsGo() {
         val g = Devices.rayneoGlasses(clock)
         bus.plug(g)

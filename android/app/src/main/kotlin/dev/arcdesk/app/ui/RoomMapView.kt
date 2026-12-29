@@ -40,6 +40,7 @@ class RoomMapView(context: Context, private val listener: Listener) : View(conte
     /** The screen as it was when the drag began: each move starts from it, so rounding doesn't add up. */
     private var dragBase: ScreenConfig? = null
     private var pinch: Pair<Double, ScreenConfig>? = null
+    private val nearDash = android.graphics.DashPathEffect(floatArrayOf(dp(3).toFloat(), dp(3).toFloat()), 0f)
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val path = Path()
     private val oval = RectF()
@@ -68,6 +69,13 @@ class RoomMapView(context: Context, private val listener: Listener) : View(conte
         paint.color = 0xFF3B4655.toInt()
         paint.textSize = dp(11).toFloat()
         for (r in 1..4) canvas.drawText("$r m", ox + dp(3), oy - r * s - dp(3), paint)
+        // the nearest a dragged screen goes: nearer, it only turns about the viewer
+        val near = (RoomMap.NEAR * s).toFloat()
+        paint.style = Paint.Style.STROKE
+        paint.pathEffect = nearDash
+        oval.set(ox - near, oy - near, ox + near, oy + near)
+        canvas.drawArc(oval, 180f, 180f, false, paint)
+        paint.pathEffect = null
         // where the head points
         val a0 = (headYaw - fovH / 2 - 90).toFloat()
         oval.set(ox - 4 * s, oy - 4 * s, ox + 4 * s, oy + 4 * s)

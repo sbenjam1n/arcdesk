@@ -53,6 +53,8 @@ class PixelBufferSource(override val label: String, override val cursor: CursorO
     @Volatile private var h = 0
     private val dirty = ArrayList<Rect>()
     private val uploader = PixelUploader()
+    /** The row the last frame's upload stopped at, when its changes didn't all fit (GL thread). */
+    private var resumeY = 0
     @Volatile private var closed = false
     @Volatile private var finished = false
     @Volatile private var uploadedAll = false
@@ -117,11 +119,20 @@ class PixelBufferSource(override val label: String, override val cursor: CursorO
         lock.withLock {
             val t1 = System.nanoTime()
             if (w == 0 || dirty.isEmpty()) return
-            val planned = if (uploader.ensure(w, h)) listOf(Rect(0, 0, w, h)) else UploadPlan.plan(dirty, w, h)
+            val planned = if (uploader.ensure(w, h)) {
+                resumeY = 0
+                listOf(Rect(0, 0, w, h))
+            } else {
+                UploadPlan.from(UploadPlan.plan(dirty, w, h), resumeY)
+            }
             val (now, later) = UploadPlan.take(planned, budget.bytesLeft())
             dirty.clear()
             dirty.addAll(later)
+            resumeY = later.firstOrNull()?.y ?: 0      // where this frame stopped: the next one starts there
             val bytes = uploader.upload(pixels, now)
+            stats.mapNanos = uploader.mapNanos
+            stats.copyNanos = uploader.copyNanos
+            stats.texNanos = uploader.texNanos
             uploadedAll = later.isEmpty()
             val t2 = System.nanoTime()
             budget.spent(bytes, t2 - t1)

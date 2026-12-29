@@ -1054,6 +1054,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
                         "source ${src.label.replace(' ', '_')} ${when { src.external -> "external"; src is TermSource -> "terminal"; else -> "pixels" }} ${src.width}x${src.height}" +
                             " produced=${st.produced} uploads=${st.uploads} rects=${st.rects} mb=${"%.1f".format(st.bytes / 1e6)}" +
                             " updateMs=${st.updateNanos / 1_000_000} waitMs=${st.waitNanos / 1_000_000} deferred=${st.deferred}" +
+                            " mapMs=${st.mapNanos / 1_000_000} copyMs=${st.copyNanos / 1_000_000} texMs=${st.texNanos / 1_000_000}" +
                             " settled=${src.settled}" + (st.digest?.let { " digest=$it" } ?: "") + (st.cpuDigest?.let { " cpuDigest=$it" } ?: ""),
                     )
                 }

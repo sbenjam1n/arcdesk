@@ -38,6 +38,8 @@ class UsbProbeTest {
         assertEquals("interrupt", r.method)
         assertEquals(2, r.iface)
         assertEquals(500.0, r.rateHz, 2.0)
+        assertEquals(500.0, r.clockHz, 0.1)          // the glasses' timestamps agree, and nothing is lost
+        assertEquals(0L, r.lost)
         assertEquals(emptyList(), r.failures)
         assertEquals(listOf(AttemptReport(2, "interrupt", "L0", false, "ok", 20, 21 * 64L, 0, 0, 0)), r.attempts)
         assertEquals(listOf("Direct access works (L0): nothing else is needed."), r.next)
@@ -60,7 +62,7 @@ class UsbProbeTest {
             "ArcDesk USB probe, 2026-12-27T12:00:00Z",
             "Phone: model test phone, android 16",
             "Glasses: 1bbb:af50 RayNeo Air (rayneo)",
-            "Result: streaming at L0 (interrupt, interface 2), 500 samples/s",
+            "Result: streaming at L0 (interrupt, interface 2), 500 samples/s (the glasses' clock: 500/s)",
             "Failures: none",
             "  L0 interface 2 interrupt: ok (20 motion frames, 1344 bytes, 0 read errors, 0 timeouts)",
             "  - Direct access works (L0): nothing else is needed.",
@@ -99,7 +101,7 @@ class UsbProbeTest {
         assertEquals(500.0, r.rateHz, 2.0)
         assertEquals(listOf("Works with an alternative (L1, get_report)."), r.next)
         val text = r.text()
-        assertTrue("Result: streaming at L1 (get_report, interface 2), 500 samples/s" in text.lines(), text)
+        assertTrue(text.lines().any { it.startsWith("Result: streaming at L1 (get_report, interface 2), 500 samples/s") }, text)
         assertTrue(text.lines().any { it.startsWith("  L1 interface 2 interrupt (claimed again, asked twice): read_errors") }, text)
         assertTrue("L2: Shizuku installed, root not found (L2 isn't built yet, so not tried)" in text.lines(), text)
         roundTrips(r)

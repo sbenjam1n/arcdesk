@@ -66,9 +66,10 @@ class HostsView(context: Context, private val service: () -> ArcDeskService?) : 
             shown = key
             build(s, hosts, keys, found)
         }
-        for (h in hosts) states[h.host.id]?.let { tv ->
-            tv.text = h.state
-            tv.setTextColor(if (h.state.startsWith("connected")) Colours.OK else Colours.DIM)
+        for (h in hosts) states[h.host.id]?.let { tv ->           // changes only: see PanelView.refresh
+            if (tv.text.toString() != h.state) tv.text = h.state
+            val colour = if (h.state.startsWith("connected")) Colours.OK else Colours.DIM
+            if (tv.currentTextColor != colour) tv.setTextColor(colour)
         }
     }
 

@@ -28,6 +28,13 @@ class PixelUploader(private val ringSize: Int = 3) {
         private set
     private val pbos = IntArray(ringSize)
     private var next = 0
+    /** Time spent so far mapping the buffer, copying rows into it, and in the transfer calls (unmap included). */
+    var mapNanos = 0L
+        private set
+    var copyNanos = 0L
+        private set
+    var texNanos = 0L
+        private set
 
     /** Makes the texture and PBOs fit [w]×[h]; returns true when they were (re)allocated (upload everything). */
     fun ensure(w: Int, h: Int): Boolean {
@@ -61,9 +68,12 @@ class PixelUploader(private val ringSize: Int = 3) {
         val used = offsets.last()
         val pbo = pbos[next]
         next = (next + 1) % ringSize
+        val t0 = System.nanoTime()
         GLES30.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER, pbo)
-        // only the bytes in use; invalidating the buffer lets the driver hand out fresh memory
-        // instead of waiting for the GPU to finish with the last upload from it
+        // Only the bytes in use; invalidating the buffer lets the driver hand out fresh memory
+        // instead of waiting for the GPU to finish with the last upload from it. On the XP8's
+        // Adreno 508 mapping and transfer each cost about 1.5 ms an upload whatever its size; mapping
+        // unsynchronized behind fences, or glTexSubImage2D from CPU memory, both cost more.
         val mapped = GLES30.glMapBufferRange(
             GLES30.GL_PIXEL_UNPACK_BUFFER, 0, used,
             GLES30.GL_MAP_WRITE_BIT or GLES30.GL_MAP_INVALIDATE_BUFFER_BIT,
@@ -72,6 +82,7 @@ class PixelUploader(private val ringSize: Int = 3) {
             GLES30.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER, 0)
             throw IllegalStateException("glMapBufferRange failed: 0x${Integer.toHexString(GLES30.glGetError())}")
         }
+        val t1 = System.nanoTime()
         val ints = mapped.order(ByteOrder.nativeOrder()).asIntBuffer()
         var bytes = 0L
         for ((i, r) in rects.withIndex()) {
@@ -83,6 +94,7 @@ class PixelUploader(private val ringSize: Int = 3) {
             }
             bytes += r.area * 4
         }
+        val t2 = System.nanoTime()
         GLES30.glUnmapBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER)
         GLES30.glBindTexture(GLES30.GL_TEXTURE_2D, texture)
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ALIGNMENT, 4)
@@ -94,6 +106,10 @@ class PixelUploader(private val ringSize: Int = 3) {
         GLES30.glPixelStorei(GLES30.GL_UNPACK_ROW_LENGTH, 0)
         GLES30.glPixelStorei(GLES30.GL_UNPACK_SKIP_ROWS, 0)
         GLES30.glBindBuffer(GLES30.GL_PIXEL_UNPACK_BUFFER, 0)
+        val t3 = System.nanoTime()
+        mapNanos += t1 - t0
+        copyNanos += t2 - t1
+        texNanos += t3 - t2
         return bytes
     }
 
@@ -127,6 +143,7 @@ class PixelUploader(private val ringSize: Int = 3) {
     companion object {
         /** With a PBO bound, the pixels pointer is an offset into it: null is offset 0. */
         private val NO_BUFFER: ByteBuffer? = null
+
 
         /** A frame, plus room for aligning [UploadPlan.MAX_RECTS] blocks to their rows. */
         fun capacity(w: Int, h: Int) = w * h * 4 + UploadPlan.MAX_RECTS * w * 4

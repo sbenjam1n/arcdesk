@@ -160,7 +160,7 @@ def main() -> int:
                "hosts": [{"id": "desk", "kind": "ssh", "address": "10.0.2.2", "port": SSH_PORT, "user": "arcdesk"}]}
         cr.shell(f"am force-stop {PKG}")
         cr.shell(f"pm clear {PKG}")
-        cr.shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
+        cr.shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS 2>/dev/null || true")     # Android 13 and later only
         cr.shell(f"run-as {PKG} mkdir -p files")
         cr.adb("shell", f"run-as {PKG} sh -c 'cat > files/config.json'", stdin=json.dumps(cfg).encode())
         cr.shell(f"am start -n {PKG}/.MainActivity --ez start true --es sshTrust {trust} --es tab hosts")

@@ -118,8 +118,11 @@ def screenshot(s: dict, size: tuple[int, int]) -> np.ndarray:
     w, h = size
     shown = s["display"]
     name = next(ln.split('"')[1] for ln in s["lines"] if ln.startswith(f"display {shown} "))
-    ids = shell("dumpsys SurfaceFlinger --display-id").splitlines()
-    sf = next((ln.split()[1] for ln in ids if f'"{name}"' in ln), None) or ids[1].split()[1]
+    ids = [ln for ln in shell("dumpsys SurfaceFlinger --display-id").splitlines() if ln.startswith("Display ")]
+    # by name where SurfaceFlinger gives names; else the one that isn't the phone's own (HWC display 0):
+    # Android 10 lists "Display 1 (HWC display 1): no identification data" first
+    sf = next((ln.split()[1] for ln in ids if f'"{name}"' in ln), None) \
+        or next((ln.split()[1] for ln in ids if "(HWC display 0)" not in ln), None) or ids[-1].split()[1]
     raw = adb("exec-out", "screencap", "-d", sf)
     rw, rh = np.frombuffer(raw[:8], dtype="<u4")
     if (rw, rh) != (w, h):

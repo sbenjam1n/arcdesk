@@ -8,6 +8,7 @@ import dev.arcdesk.core.Geometry
 import dev.arcdesk.core.Mat4
 import dev.arcdesk.core.Quat
 import dev.arcdesk.core.ScreenConfig
+import dev.arcdesk.core.Source
 import dev.arcdesk.core.fovFromDiagonal
 import dev.arcdesk.core.rad
 import java.nio.ByteBuffer
@@ -162,6 +163,13 @@ class SceneRenderer(var config: Config) {
         drawHud(width, height, hud, now)
     }
 
+    /**
+     * The sharpening a screen gets. None for a video: it has no small text to keep crisp, and
+     * sharpening brings out the encoder's artefacts. On the XP8's Adreno 508 its four extra samples
+     * of a 1080p60 video took the glasses from 60 fps to 48.
+     */
+    private fun sharpenFor(sc: ScreenConfig): Float = if (sc.sourceSpec is Source.Video) 0f else config.sharpen.toFloat()
+
     private fun drawScene(view: Mat4, aspect: Double) {
         val vfov = fovFromDiagonal(config.fovDiagonal, aspect).second
         val pv = Mat4.perspective(rad(vfov), aspect, 0.05, 200.0) * view
@@ -171,7 +179,7 @@ class SceneRenderer(var config: Config) {
             val prog = (if (src.external) externalProg else textureProg) ?: continue
             val u = prog.u
             GLES30.glUseProgram(prog.id)
-            GLES30.glUniform1f(u["u_sharpen"], config.sharpen.toFloat())
+            GLES30.glUniform1f(u["u_sharpen"], sharpenFor(sv.cfg))
             if (src.external) GLES30.glUniformMatrix4fv(u["u_texm"], 1, false, src.texMatrix, 0)
             sv.ensureMesh()
             GLES30.glUniformMatrix4fv(u["u_mvp"], 1, false, (pv * sv.cfg.model()).toColumnMajor(), 0)

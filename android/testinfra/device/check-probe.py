@@ -90,7 +90,7 @@ def main() -> int:
     # a clean app drawing the still test pattern, the service reading the glasses' USB
     cr.shell(f"am force-stop {PKG}")
     cr.shell(f"pm clear {PKG}")
-    cr.shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
+    cr.shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS 2>/dev/null || true")     # Android 13 and later only
     cr.shell(f"am start -S -W -n {PKG}/.MainActivity --ez start true --ez still true --es tab status")
     before_lines = wait("the service's USB status", lambda: (lambda u: u if any("usbFailures=F1" in x for x in u) else None)(usb_lines()))
     check("the service looks for the glasses", before_lines[0].startswith("usb usbState=searching"), before_lines[0][:60])

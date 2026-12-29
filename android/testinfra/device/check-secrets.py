@@ -137,7 +137,7 @@ def main() -> int:
         cr.shell(f"am force-stop {PKG}")
         cr.shell(f"pm clear {PKG}")
         # clearing revokes it, and the activity's request for it would sit on top of everything after
-        cr.shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS")
+        cr.shell(f"pm grant {PKG} android.permission.POST_NOTIFICATIONS 2>/dev/null || true")     # Android 13 and later only
         cr.shell(f"run-as {PKG} mkdir -p files/ssh/keys")
         put("files/config.json", json.dumps(cfg).encode())
         # 5.7's unencrypted key storage
