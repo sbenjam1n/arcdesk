@@ -8,7 +8,7 @@ views the activity reports (the `uiDump` extra writes where each tagged view is)
     sliders, and enabled on its box;
   - the tracking and optics settings (field of view, prediction, follow, jitter, sharpen, IPD);
   - the mode, stereo, and hiding the screens;
-  - dragging a screen on the room map (it moves and keeps its apparent size);
+  - dragging a screen on the room map (it moves and keeps its width, as a real screen would);
   - renaming, adding and removing a screen, which rebuild the screens.
 For a live edit, the service's status must show the new value, the glasses must show it (their
 picture changes, unless the setting needs head motion or stereo to be seen), and the screens must
@@ -284,11 +284,11 @@ def main() -> int:
     after = wait_for("the drag", lambda p: p["screens"][0]["yaw"] != old["yaw"], 5)
     time.sleep(0.3)
     sc = after["screens"][0]
-    want_w = round(float(old["width"]) * float(sc["distance"]) / float(old["distance"]), 2)
+    want_w = float(old["width"])                       # nearer is bigger: the width stays
     live.check("map drag yaw", before, after, float(sc["yaw"]), -25.0, 1.0, pic, shot())
     keep = abs(float(sc["distance"]) - 2.5) <= 0.05 and abs(float(sc["width"]) - want_w) <= 0.02
     live.ok &= keep
-    print(f"  map drag: distance {sc['distance']} (want 2.5), width {old['width']} -> {sc['width']} (keeps its apparent size: {want_w}) "
+    print(f"  map drag: distance {sc['distance']} (want 2.5), width {old['width']} -> {sc['width']} (keeps its width: {want_w}) "
           f"-> {'ok' if keep else 'FAIL'}")
     result["map_drag"] = {"yaw": sc["yaw"], "distance": sc["distance"], "width": sc["width"], "pass": keep}
 

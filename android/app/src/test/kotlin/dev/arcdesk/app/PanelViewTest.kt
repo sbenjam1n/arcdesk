@@ -173,7 +173,7 @@ class PanelViewTest {
         val sc = s.currentConfig.screens[0]
         assertEquals(30.0, sc.yaw, 0.5)
         assertEquals(3.0, sc.distance, 0.02)
-        assertEquals(1.5, sc.width, 0.02)                    // the same apparent size
+        assertEquals(1.0, sc.width, 0.02)                    // as wide as before: smaller on the glasses
         p.find<Button>("chip.add").performClick()
         idle()
         assertEquals(listOf("Main", "Screen 2"), s.currentConfig.screens.map { it.name })
@@ -182,5 +182,34 @@ class PanelViewTest {
         idle()
         assertEquals(listOf("Main"), s.currentConfig.screens.map { it.name })
         assertEquals(2, s.rebuilds)
+    }
+
+    @Test fun theMirrorLayoutAsksToCaptureThePhoneAtOnce() {
+        val s = service(dev.arcdesk.core.Config.PRESETS["single"]!!)
+        var asked = 0
+        val p = PanelView(context, askMirror = { asked++ }) { s }.also {
+            it.measure(View.MeasureSpec.makeMeasureSpec(1080, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(2400, View.MeasureSpec.EXACTLY))
+            it.layout(0, 0, 1080, 2400)
+            it.refresh()
+            idle()
+        }
+        // before the fix nothing showed on the glasses until the screen's own button was found
+        p.find<Button>("preset.mirror").performClick()
+        idle()
+        assertEquals(listOf("mirror"), s.currentConfig.screens.map { it.source })
+        assertEquals(1, asked)
+        // the same layout again, or another edit: no second dialog (the screen's button stays for that)
+        p.find<Button>("preset.mirror").performClick()
+        p.find<SeekBar>("screen.yaw").onKeyDown(KeyEvent.KEYCODE_DPAD_RIGHT, KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_RIGHT))
+        idle()
+        assertEquals(1, asked)
+        assertTrue(p.findViewWithTag<View>("screen.mirror") != null)
+        // a screen whose source is typed as "mirror" asks too
+        p.find<Button>("preset.single").performClick()
+        idle()
+        p.find<android.widget.EditText>("screen.source").apply { setText("mirror"); onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_DONE) }
+        idle()
+        assertEquals("mirror", s.currentConfig.screens[0].source)
+        assertEquals(2, asked)
     }
 }

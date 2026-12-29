@@ -181,7 +181,13 @@ class PanelView(
         val n = f(c)
         service()?.applyConfig(n)
         load(n)
+        // a mirror screen just came (the mirror layout, a workspace, "mirror" typed as a source): ask to
+        // capture the phone's screen now. Otherwise nothing shows on the glasses until the user finds
+        // the screen's "Show the phone's screen" button. Not while capturing: the capture shows it.
+        if (mirrors(n) > mirrors(c) && service()?.capturingPhone != true) askMirror?.invoke()
     }
+
+    private fun mirrors(c: Config) = c.screens.count { it.sourceSpec is Source.Mirror }
 
     private fun editScreen(i: Int, f: (ScreenConfig) -> ScreenConfig) = edit { c ->
         if (i !in c.screens.indices) c else c.copy(screens = c.screens.mapIndexed { k, s -> if (k == i) f(s) else s })

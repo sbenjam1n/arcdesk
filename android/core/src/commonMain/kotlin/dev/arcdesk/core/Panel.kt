@@ -222,17 +222,17 @@ class RoomMap(val width: Double, val height: Double, val bottom: Double = 40.0, 
 
     /**
      * The screen moved so its middle is at the map point, as the desktop panel moves it: yaw to half
-     * a degree, the distance from [NEAR] to [FAR] m, and the width in proportion to the distance, so
-     * the screen keeps its apparent size wherever it goes. The width has no limits of its own: one
-     * at the slider's 0.2 m let a narrow screen (a phone's) stop shrinking on the way in and grow on
-     * the glasses instead. Past [NEAR] the screen only turns about the viewer, along the ring drawn there.
+     * a degree, the distance from [NEAR] to [FAR] m. It moves as a real screen would, keeping its
+     * width, so it looks bigger nearer and smaller further away. (It used to keep its apparent size
+     * instead, scaling its width with the distance; on the glasses in 2D a drag in depth then changed
+     * nothing to see.) A pinch changes the width. Nearer than [NEAR] the screen only turns about the
+     * viewer, along the ring drawn there.
      */
     fun drag(sc: ScreenConfig, px: Double, py: Double): ScreenConfig {
         val (x, z) = fromPx(px, py)
         val dist = round(hypot(x, z).coerceIn(NEAR, FAR) * 100) / 100
         val yaw = (round(atan2(x, -z) * 180 / PI * 2) / 2).coerceIn(-90.0, 90.0)
-        val width = sc.width * dist / sc.distance
-        return sc.copy(yaw = yaw, distance = dist, width = round(width * 1000) / 1000)
+        return sc.copy(yaw = yaw, distance = dist)
     }
 
     companion object {

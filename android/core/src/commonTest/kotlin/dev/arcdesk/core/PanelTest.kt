@@ -103,29 +103,28 @@ class PanelTest {
         assertEquals(1, map.pick(listOf(ahead, right), rx + 5, ry - 5))
         assertNull(map.pick(listOf(ahead, right), 10.0, 10.0))
 
-        // dragged to 30° right, 3 m away: it keeps its apparent size
+        // dragged to 30° right, 3 m away: it moves as a real screen would, keeping its width
         val s = map.scale
         val moved = map.drag(ahead, 450.0 + 3 * s * kotlin.math.sin(rad(30.0)), 580.0 - 3 * s * kotlin.math.cos(rad(30.0)))
         assertEquals(30.0, moved.yaw)
         assertEquals(3.0, moved.distance)
-        assertEquals(1.5, moved.width)
+        assertEquals(1.0, moved.width)
         // and no nearer than 0.4 m, yaw to half a degree
         val close = map.drag(ahead, 451.0, 579.0)
         assertEquals(0.4, close.distance)
         assertTrue(abs(close.yaw * 2 - kotlin.math.round(close.yaw * 2)) < 1e-9)
-        // a narrow screen (a phone's, 0.28 m at 1.6 m) keeps its apparent size all the way in: it
-        // used to stop shrinking at 0.2 m wide, 1.14 m away, and grow on the glasses from there
+        // brought in step by step, it comes nearer at every step, as wide as before: bigger on the glasses
         val phone = ahead.copy(width = 0.28, distance = 1.6)
         for (d in listOf(1.6, 1.2, 1.0, 0.8, 0.6, 0.4)) {
             val m = map.drag(phone, 450.0, 580.0 - d * s)
             assertEquals(d, m.distance, 1e-9)
-            assertEquals(0.28 / 1.6, m.width / m.distance, 0.002, "apparent size at $d m")
+            assertEquals(0.28, m.width, 1e-9, "width at $d m")
         }
-        // nearer than 0.4 m it turns about the viewer at 0.4 m, at the same size
+        // nearer than 0.4 m it turns about the viewer at 0.4 m
         val turned = map.drag(phone, 450.0 + 0.2 * s, 580.0 - 0.2 * s)
         assertEquals(0.4, turned.distance)
         assertEquals(45.0, turned.yaw)
-        assertEquals(0.07, turned.width, 1e-9)
+        assertEquals(0.28, turned.width, 1e-9)
         assertEquals(1.2, map.resize(ahead, 1.2).width)
         assertEquals(0.2, map.resize(ahead, 0.01).width)
     }

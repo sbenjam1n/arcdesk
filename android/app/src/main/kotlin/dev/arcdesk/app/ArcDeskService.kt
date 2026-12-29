@@ -210,6 +210,9 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         }
     }
 
+    /** Whether the phone's screen is being captured for a mirror screen. */
+    val capturingPhone: Boolean get() = mirrors.running
+
     /** The foreground types: a connected device, and media projection while the phone's screen is captured. */
     private fun foregroundTypes(): Int = ServiceInfo.FOREGROUND_SERVICE_TYPE_CONNECTED_DEVICE or
         if (mirrors.running) ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION else 0
