@@ -105,7 +105,9 @@ private val WIDTH = dev.arcdesk.core.Panel.SCREEN.first { it.key == "width" }
  * `digest` = true to read every texture back once and show its CRC (tests); `sshTrust` = host key
  * fingerprints (`SHA256:...`, comma-separated) to accept on first use, until the phone UI asks (5.9;
  * kept for later starts without it);
- * and `termDump` = true to write each terminal's text to `files/term-<screen>.txt` (tests). Screens
+ * `termDump` = true to write each terminal's text to `files/term-<screen>.txt` (tests);
+ * and `videoQueue` = false to latch video frames on the renderer's frames instead of as they
+ * arrive ([VideoHub.queued], 9.3; tests). Screens
  * whose source is `vnc:<host>` show that host ([VncHub], 5.6), `ssh:<host>` a terminal on it
  * ([TermHub], 5.7, logging in with the app's own key, shown in the status); the others show the
  * synthetic source.
@@ -136,7 +138,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         const val TEST_COLOUR = 0xFF2060C0.toInt()
 
         /** Test extras the service takes (see the class comment); others are ignored. */
-        val TEST_EXTRAS = listOf("scene", "still", "hud", "replay", "replayStep", "bridge", "vncPointer", "digest", "sshTrust", "termDump")
+        val TEST_EXTRAS = listOf("scene", "still", "hud", "replay", "replayStep", "bridge", "vncPointer", "digest", "sshTrust", "termDump", "videoQueue")
 
         fun start(context: Context, extras: android.os.Bundle? = null) {
             val i = Intent(context, ArcDeskService::class.java)
@@ -299,12 +301,15 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         val newReplay = intent?.getStringExtra("replay") ?: ""
         val newReplayStep = intent?.getIntExtra("replayStep", -1) ?: -1
         val newBridge = intent?.getStringExtra("bridge") ?: ""
+        val newVideoQueue = intent?.getBooleanExtra("videoQueue", true) ?: true
+        val queueChanged = newVideoQueue != videos.queued
+        videos.queued = newVideoQueue       // before the rebuild: video sources ask at attach
         val oldConfig = config
         saveNow()               // an edit from the panel not yet written must not be lost to the reload
         loadConfig()
         val bridgeChanged = newBridge != bridgeSpec || (newBridge.isNotEmpty() && config != oldConfig)
         if (presentation != null && (newScene != scene || newStill != still || newHud != hudSpec || config != oldConfig ||
-                newReplay != replayName || newReplayStep != replayStep || bridgeChanged)
+                newReplay != replayName || newReplayStep != replayStep || bridgeChanged || queueChanged)
         ) {
             dismiss()
         }

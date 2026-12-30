@@ -26,6 +26,13 @@ import java.util.concurrent.ConcurrentHashMap
 class VideoHub(private val context: Context) {
     private val screens = ConcurrentHashMap<Int, VideoScreen>()     // the status reads it from a binder thread
 
+    /**
+     * Latch each frame as it arrives and show them in order ([dev.arcdesk.app.source.FrameQueue]),
+     * so a 60 fps video loses none to the two displays' clocks; false latches on the renderer's
+     * frames, as before (the `videoQueue` test extra). Taken at each rebuild of the glasses' picture.
+     */
+    @Volatile var queued = true
+
     /** Opens the config's video screens, keeping those whose video and size haven't changed. */
     fun sync(config: Config) {
         val wanted = HashMap<Int, Triple<String, Int, Int>>()
@@ -40,7 +47,7 @@ class VideoHub(private val context: Context) {
             }
         }
         for ((i, w) in wanted) {
-            if (!screens.containsKey(i)) screens[i] = VideoScreen(context, i, config.screens[i].name, w.first, w.second, w.third)
+            if (!screens.containsKey(i)) screens[i] = VideoScreen(context, i, config.screens[i].name, w.first, w.second, w.third, { queued })
         }
     }
 
@@ -61,6 +68,7 @@ class VideoScreen(
     val uri: String,
     val width: Int,
     val height: Int,
+    queued: () -> Boolean = { true },
 ) : VideoTarget.Control {
     // the player and its callbacks live on one thread
     private val thread = HandlerThread("arcdesk-video-$index").apply { start() }
@@ -93,7 +101,7 @@ class VideoScreen(
                 // released or failed: nothing holds the Surface
             }
         }
-    })
+    }, queued = queued, keepQueue = { it < QUEUE_BELOW_NS })
 
     init { handler.post(::open) }
 
@@ -212,11 +220,20 @@ class VideoScreen(
         thread.quitSafely()
     }
 
+    companion object {
+        /**
+         * Frame intervals the queue is kept for: above about 52 fps. Slower video arrives at most
+         * once a glasses frame, so latching it directly loses nothing (on the XP8, 361 of 366 frames
+         * of a 30 fps clip shown), and the copy would be all cost.
+         */
+        const val QUEUE_BELOW_NS = 19_000_000L
+    }
+
     fun statusLine(): String {
         val (frames, dropped) = metrics()
         return "video videoScreen=$index videoUri=${uri.replace(' ', '_')} videoState=$state videoSize=${videoW}x$videoH " +
             "videoPosMs=$positionMs videoDurMs=$durationMs videoDecoded=$frames videoDropped=$dropped " +
-            "videoShown=${source.stats.uploads} videoMuted=$muted videoReattached=$reattached" + if (error.isNotEmpty()) " videoError=${error.replace(' ', '_')}" else ""
+            "videoShown=${source.stats.uploads} ${source.queueStatus("video")} videoMuted=$muted videoReattached=$reattached" + if (error.isNotEmpty()) " videoError=${error.replace(' ', '_')}" else ""
     }
 }
 

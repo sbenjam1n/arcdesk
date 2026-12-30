@@ -8,6 +8,10 @@ screen at the default size.
   - It plays, and the picture moves on the glasses.
   - Frame rate, over 6 s: the renderer holds the glasses' rate (at least 58.5 fps), the screen
     shows at least 95% of the clip's frames, and the decoder drops at most 1%.
+  - The frame queue (plan 9.3): a clip faster than 52 fps keeps it, a slower one goes back to
+    latching directly once its rate is known. Reported with it: the rate measured, the frames
+    the queue pushed out, the latch thread's time a frame, and the frames missing between those
+    shown. `--no-queue` latches directly throughout, for comparing.
   - Space pauses and plays, Home goes to the start, Right seeks 5 s, 5 goes to the middle,
     M mutes, a trackpad click pauses.
   - Rebuilding the glasses' picture keeps it playing where it was.
@@ -19,6 +23,9 @@ even with nothing drawn, so the frame-rate part is judged on a phone. On the emu
 
   .venv/bin/python android/testinfra/device/check-video.py --out /tmp/c93                    # from the repo root
   .venv/bin/python android/testinfra/device/check-video.py --measure-only --out /tmp/c93     # the emulator
+  .venv/bin/python android/testinfra/device/check-video.py --no-queue --out /tmp/c93b        # without the queue
+
+It clears the app's data (`pm clear`): on a phone in use, keep `files/config.json` first.
 """
 from __future__ import annotations
 
@@ -93,6 +100,7 @@ def main() -> int:
     ap.add_argument("--clip", default="1920x1080@60", help="WxH@fps")
     ap.add_argument("--host", default="10.0.2.2", help="this machine as the device reaches it")
     ap.add_argument("--no-picker", action="store_true")
+    ap.add_argument("--no-queue", action="store_true", help="latch video frames directly, without the frame queue")
     ap.add_argument("--measure-only", action="store_true",
                     help="report the frame rate without judging it (the emulator, which decodes on its host)")
     args = ap.parse_args()
@@ -103,7 +111,8 @@ def main() -> int:
     if not m:
         raise SystemExit("--clip is WxH@fps")
     w, h, fps = (int(x) for x in m.groups())
-    result: dict = {"clip": args.clip}
+    result: dict = {"clip": args.clip, "queue": not args.no_queue}
+    qx = " --ez videoQueue false" if args.no_queue else ""
     ok = True
 
     def check(name: str, passed, detail="") -> None:
@@ -133,7 +142,7 @@ def main() -> int:
         # locked: the screen stays in view however the head turns (a real sensor moves; the emulator's doesn't)
         cfg = {"mode": "locked", "screens": [{"name": "Clip", "source": f"video:{url}"}]}       # the default size
         cr.adb("shell", f"run-as {PKG} sh -c 'cat > files/config.json'", stdin=json.dumps(cfg).encode())
-        cr.shell(f"am start -S -W -n {PKG}/.MainActivity --ez start true --es tab input")
+        cr.shell(f"am start -S -W -n {PKG}/.MainActivity --ez start true{qx} --es tab input")
         v = until("playing", lambda v: v if v.get("state") in ("playing", "failed") and int(v.get("shown", "0")) > 0 or v.get("state") == "failed" else None, 30)
         check("it plays", v["state"] == "playing" and v["size"] == f"{w}x{h}", f"{v['state']}, {v['size']}, {int(v['durMs']) / 1000:.1f} s")
 
@@ -147,14 +156,21 @@ def main() -> int:
         decoded = int(b["decoded"]) - int(a["decoded"])
         dropped = int(b["dropped"]) - int(a["dropped"])
         perf = {"renderer_fps": float(b["renderer_fps"]), "max_interval_ms": float(b["max_interval_ms"]), "shown_per_s": round(shown, 1),
-                "decoded_per_s": round(decoded / dt, 1), "dropped": dropped}
+                "decoded_per_s": round(decoded / dt, 1), "dropped": dropped,
+                "queue": b.get("queue"), "measured_fps": b.get("fps"), "missed_per_s": round((int(b["missed"]) - int(a["missed"])) / dt, 1),
+                "skipped_per_s": round((int(b["skipped"]) - int(a["skipped"])) / dt, 1), "latch_us": int(b.get("latchUs", 0))}
         result["frame_rate"] = perf
         held = perf["renderer_fps"] >= 58.5 and shown >= 0.95 * fps and dropped <= 0.01 * max(decoded, 1)
         perf["held"] = held
         check(f"{args.clip} without dropping the glasses' frame rate" + (" (measured only)" if args.measure_only else ""),
               held or args.measure_only,
               f"{'held' if held else 'NOT held'}: renderer {perf['renderer_fps']} fps (longest frame {perf['max_interval_ms']} ms); "
-              f"shown {perf['shown_per_s']}/s of {fps}; decoded {perf['decoded_per_s']}/s, dropped {dropped}")
+              f"shown {perf['shown_per_s']}/s of {fps}; decoded {perf['decoded_per_s']}/s, dropped {dropped}; "
+              f"missing between those shown {perf['missed_per_s']}/s")
+        want = "off" if args.no_queue else ("on" if fps > 52 else "direct")
+        check(f"the frame queue is {want} for {fps} fps" + (" (measured only)" if args.measure_only else ""),
+              perf["queue"] == want or args.measure_only,
+              f"{perf['queue']}, measured {perf['measured_fps']} fps; pushed out {perf['skipped_per_s']}/s, latch {perf['latch_us']} us a frame")
 
         s1 = cr.screenshot(cr.status(), (1920, 1080))[:, :, :3].astype(int)
         time.sleep(0.5)
@@ -203,7 +219,7 @@ def main() -> int:
         # a rebuild of the glasses' picture (a test extra that changes rebuilds it): it plays on where it was.
         # The player makes a new decoder for the new Surface, so its own frame count starts again.
         before = status()
-        cr.shell(f"am start -n {PKG}/.MainActivity --ez start true --ez still true --es tab input")
+        cr.shell(f"am start -n {PKG}/.MainActivity --ez start true --ez still true{qx} --es tab input")
         time.sleep(3)
         after = status()
         span = (int(after["posMs"]) - int(before["posMs"])) % int(after["durMs"])

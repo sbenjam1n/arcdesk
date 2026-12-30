@@ -126,9 +126,6 @@ class SceneRenderer(var config: Config) {
      * (body → scene), as the pose controller gives it. [now]: seconds, for the HUD's flash.
      */
     fun draw(width: Int, height: Int, view: Quat, hud: Hud = Hud(), now: Double = 0.0) {
-        GLES30.glViewport(0, 0, width, height)
-        GLES30.glClearColor(0f, 0f, 0f, 1f)
-        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         budget.beginFrame()
         for (i in screens.indices) {
             val sv = screens[(firstSource + i) % screens.size]
@@ -139,13 +136,17 @@ class SceneRenderer(var config: Config) {
             }
         }
         if (screens.isNotEmpty()) firstSource = (firstSource + 1) % screens.size
-        GLES30.glViewport(0, 0, width, height)      // sources that draw into their own textures (terminals) change it
         if (digestWanted.getAndSet(false)) {
             for (sv in screens) if (!sv.source.external && sv.source.texture != 0) {
                 sv.source.stats.cpuDigest = sv.source.cpuDigest()
                 sv.source.stats.digest = digest(sv.source)
             }
         }
+        // The frame's own pass starts only now, after the sources' work: terminals draw into their
+        // textures, and the frame queue flushes. On a tiled GPU (the XP8's Adreno) nothing splits it.
+        GLES30.glViewport(0, 0, width, height)
+        GLES30.glClearColor(0f, 0f, 0f, 1f)
+        GLES30.glClear(GLES30.GL_COLOR_BUFFER_BIT)
         if (!hidden) {
             val v = view.conj().toMat4()
             if (config.stereo && width >= 2.5 * height) {      // glasses in 3840×1080 side-by-side mode
