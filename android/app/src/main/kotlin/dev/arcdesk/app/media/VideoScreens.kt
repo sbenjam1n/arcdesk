@@ -243,6 +243,9 @@ class VideoTarget(private val w: Int, private val h: Int, private val control: C
 
     override fun scroll(notches: Int, x: Int, y: Int) = control.seekBy(-notches * SEEK_MS)
 
+    /** Sideways, as the wheel: fingers to the left go on. */
+    override fun hscroll(notches: Int, x: Int, y: Int) = control.seekBy(-notches * SEEK_MS)
+
     override fun key(k: Key): Boolean {
         if (k.keyCode in WebTarget.PHONE_KEYS) return false
         if (!k.down) return true

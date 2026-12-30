@@ -23,6 +23,10 @@ interface InputTarget {
     fun pointer(x: Int, y: Int, buttons: Int) {}
     /** [notches] of the wheel at ([x], [y]): positive scrolls up (back). */
     fun scroll(notches: Int, x: Int, y: Int)
+    /** [notches] of the sideways wheel at ([x], [y]): positive scrolls left (back). Screens that can't: nothing. */
+    fun hscroll(notches: Int, x: Int, y: Int) {}
+    /** Zooms the content at ([x], [y]) by [steps] (Ctrl+wheel): positive zooms in. Screens that can't: nothing. */
+    fun zoom(steps: Int, x: Int, y: Int) {}
 }
 
 /** One VNC monitor: its pixels are a rectangle of the host's framebuffer. */
@@ -49,11 +53,29 @@ class VncTarget(private val vnc: VncScreens, private val monitor: VncScreens.Mon
         val r = monitor.rect ?: return
         val px = r.x + x.coerceIn(0, r.w - 1)
         val py = r.y + y.coerceIn(0, r.h - 1)
-        val wheel = if (notches > 0) 8 else 16
-        repeat(kotlin.math.abs(notches)) {
-            vnc.session.input { c -> c.pointer(px, py, wheel); c.pointer(px, py, 0) }
-        }
+        wheel(px, py, if (notches > 0) 8 else 16, kotlin.math.abs(notches))
     }
+
+    /** Buttons 6 and 7, X's sideways wheel: left and right. */
+    override fun hscroll(notches: Int, x: Int, y: Int) {
+        val r = monitor.rect ?: return
+        wheel(r.x + x.coerceIn(0, r.w - 1), r.y + y.coerceIn(0, r.h - 1), if (notches > 0) 32 else 64, kotlin.math.abs(notches))
+    }
+
+    /** Ctrl held while the wheel turns: zooms in most desktop programs (browsers, editors, viewers). */
+    override fun zoom(steps: Int, x: Int, y: Int) {
+        val r = monitor.rect ?: return
+        val ctrl = XtScancode.fromEvdev(CTRL_EVDEV)
+        vnc.session.input { it.keyScancode(Keysym.CONTROL_L, ctrl, true) }
+        wheel(r.x + x.coerceIn(0, r.w - 1), r.y + y.coerceIn(0, r.h - 1), if (steps > 0) 8 else 16, kotlin.math.abs(steps))
+        vnc.session.input { it.keyScancode(Keysym.CONTROL_L, ctrl, false) }
+    }
+
+    private fun wheel(px: Int, py: Int, mask: Int, n: Int) {
+        repeat(n) { vnc.session.input { c -> c.pointer(px, py, mask); c.pointer(px, py, 0) } }
+    }
+
+    private companion object { const val CTRL_EVDEV = 29 }
 }
 
 /** A terminal: keys become what xterm sends, the wheel scrolls back or goes to the program. */

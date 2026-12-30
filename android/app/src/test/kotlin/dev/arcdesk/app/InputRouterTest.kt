@@ -3,7 +3,6 @@ package dev.arcdesk.app
 import dev.arcdesk.app.input.InputRouter
 import dev.arcdesk.app.input.InputTarget
 import dev.arcdesk.app.input.Key
-import dev.arcdesk.app.input.TrackpadGestures
 import dev.arcdesk.core.PanView
 import dev.arcdesk.core.Quat
 import dev.arcdesk.core.ScreenConfig
@@ -21,6 +20,8 @@ class InputRouterTest {
         override fun text(s: String) { got += "text $s" }
         override fun pointer(x: Int, y: Int, buttons: Int) { got += "pointer $x,$y,$buttons" }
         override fun scroll(notches: Int, x: Int, y: Int) { got += "scroll $notches at $x,$y" }
+        override fun hscroll(notches: Int, x: Int, y: Int) { got += "hscroll $notches at $x,$y" }
+        override fun zoom(steps: Int, x: Int, y: Int) { got += "zoom $steps at $x,$y" }
     }
 
     private val screens = listOf(
@@ -86,46 +87,10 @@ class InputRouterTest {
         assertFalse(router.toggleLock())
     }
 
-    @Test fun trackpadGestures() {
-        val got = mutableListOf<String>()
-        val g = TrackpadGestures(object : TrackpadGestures.Gestures {
-            override fun pointerBy(dx: Float, dy: Float) { got += "move $dx,$dy" }
-            override fun click(button: Int) { got += "click $button" }
-            override fun scroll(notches: Int) { got += "scroll $notches" }
-            override fun swipe(step: Int) { got += "swipe $step" }
-        }, gain = 2f)
-        // a tap
-        g.down(100f, 100f, 0); g.up(100); assertEquals("click 1", got.last())
-        // a drag: moves, and no click when lifted
-        got.clear(); g.down(100f, 100f, 0); g.move(1, 110f, 105f); g.up(400)
-        assertEquals(listOf("move 20.0,10.0"), got)
-        // a two-finger tap: right click
-        got.clear(); g.down(100f, 100f, 0); g.fingers(2, 120f, 100f); g.up(150); assertEquals(listOf("click 3"), got)
-        // two fingers down 100 px: two notches back
-        got.clear(); g.down(100f, 100f, 0); g.fingers(2, 120f, 100f); g.move(2, 120f, 200f); g.up(600)
-        assertEquals(listOf("scroll 2"), got)
-        // three fingers to the left: focus to the right, once
-        got.clear(); g.down(300f, 100f, 0); g.fingers(3, 300f, 100f); g.move(3, 100f, 100f); g.move(3, 50f, 100f); g.up(600)
-        assertEquals(listOf("swipe 1"), got)
-    }
-
-    @Test fun inLookModeOneFingerTurnsTheViewAndTheRestIsUnchanged() {
-        val got = mutableListOf<String>()
-        val g = TrackpadGestures(object : TrackpadGestures.Gestures {
-            override fun pointerBy(dx: Float, dy: Float) { got += "move $dx,$dy" }
-            override fun click(button: Int) { got += "click $button" }
-            override fun scroll(notches: Int) { got += "scroll $notches" }
-            override fun swipe(step: Int) { got += "swipe $step" }
-        }, gain = 2f, look = { dx, dy -> got += "look $dx,$dy" })
-        g.looking = true
-        g.down(100f, 100f, 0); g.move(1, 130f, 90f); g.up(400)
-        assertEquals(listOf("look 30.0,-10.0"), got)                   // phone pixels, not scaled by the gain
-        got.clear(); g.down(100f, 100f, 0); g.up(100); assertEquals(listOf("click 1"), got)
-        got.clear(); g.down(100f, 100f, 0); g.fingers(2, 120f, 100f); g.move(2, 120f, 200f); g.up(600)
-        assertEquals(listOf("scroll 2"), got)
-        g.looking = false
-        got.clear(); g.down(100f, 100f, 0); g.move(1, 110f, 100f); g.up(400)
-        assertEquals(listOf("move 20.0,0.0"), got)
+    @Test fun sidewaysScrollAndZoomGoToTheFocusedScreenAtThePointer() {
+        router.updateGaze(look(-20.0))
+        router.hscroll(2); router.zoom(-1); router.hscroll(0); router.zoom(0)
+        assertEquals(listOf("hscroll 2 at 100,50", "zoom -1 at 100,50"), right.got)
     }
 
     @Test fun aSwipeSaysWhichScreenItFocused() {

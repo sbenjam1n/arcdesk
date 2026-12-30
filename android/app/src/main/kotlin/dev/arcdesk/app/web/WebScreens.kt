@@ -192,6 +192,8 @@ interface WebInput {
     fun generic(e: MotionEvent): Boolean
     fun key(e: KeyEvent): Boolean
     fun insertText(s: String)
+    /** Zooms the page by [factor] about its centre (a pinch on the trackpad). */
+    fun zoom(factor: Float) {}
 }
 
 /** The WebView of [screen] as a [WebInput] (main thread). */
@@ -199,6 +201,7 @@ class WebViewInput(private val screen: WebScreen) : WebInput {
     override fun touch(e: MotionEvent) = screen.view?.dispatchTouchEvent(e) ?: false
     override fun generic(e: MotionEvent) = screen.view?.dispatchGenericMotionEvent(e) ?: false
     override fun key(e: KeyEvent) = screen.view?.dispatchKeyEvent(e) ?: false
+    override fun zoom(factor: Float) { screen.view?.zoomBy(factor) }
     override fun insertText(s: String) {
         // into the focused field, whatever the characters: the page's editing, as if typed
         screen.view?.evaluateJavascript("document.execCommand('insertText', false, ${JSONObject.quote(s)})", null)
@@ -224,7 +227,7 @@ class WebTarget(
     private var downAt = 0L
     private val downKeys = HashMap<Int, Long>()
 
-    private fun event(action: Int, x: Int, y: Int, source: Int, tool: Int, buttonState: Int = 0, vscroll: Float = 0f, down: Long = clock()): MotionEvent {
+    private fun event(action: Int, x: Int, y: Int, source: Int, tool: Int, buttonState: Int = 0, vscroll: Float = 0f, hscroll: Float = 0f, down: Long = clock()): MotionEvent {
         val props = MotionEvent.PointerProperties().apply { id = 0; toolType = tool }
         val coords = MotionEvent.PointerCoords().apply {
             this.x = x.toFloat()
@@ -232,6 +235,7 @@ class WebTarget(
             pressure = if (buttonState != 0 || action == MotionEvent.ACTION_DOWN || action == MotionEvent.ACTION_MOVE) 1f else 0f
             size = 1f
             if (vscroll != 0f) setAxisValue(MotionEvent.AXIS_VSCROLL, vscroll)
+            if (hscroll != 0f) setAxisValue(MotionEvent.AXIS_HSCROLL, hscroll)
         }
         return MotionEvent.obtain(down, clock(), action, 1, arrayOf(props), arrayOf(coords), 0, buttonState, 1f, 1f, 0, 0, source, 0)
     }
@@ -269,6 +273,19 @@ class WebTarget(
         e.recycle()
     }
 
+    /**
+     * The WebView (Chromium) takes the sideways axis positive to the left, as the vertical one
+     * positive up: ours, measured on the emulator (check-trackpad.py). Android's documents say right.
+     */
+    override fun hscroll(notches: Int, x: Int, y: Int) {
+        val e = event(MotionEvent.ACTION_SCROLL, x.coerceIn(0, w - 1), y.coerceIn(0, h - 1), InputDevice.SOURCE_MOUSE,
+            MotionEvent.TOOL_TYPE_MOUSE, hscroll = notches.toFloat())
+        input.generic(e)
+        e.recycle()
+    }
+
+    override fun zoom(steps: Int, x: Int, y: Int) = input.zoom(Math.pow(ZOOM_STEP, steps.toDouble()).toFloat())
+
     override fun key(k: Key): Boolean {
         if (k.keyCode in PHONE_KEYS) return false
         if (k.mods.alt && (k.keyCode == KeyEvent.KEYCODE_DPAD_LEFT || k.keyCode == KeyEvent.KEYCODE_DPAD_RIGHT)) {
@@ -295,6 +312,9 @@ class WebTarget(
     override fun text(s: String) = input.insertText(s)
 
     companion object {
+        /** A pinch's zoom step, as [TrackpadGestures.ZOOM_STEP]. */
+        const val ZOOM_STEP = dev.arcdesk.app.input.TrackpadGestures.ZOOM_STEP
+
         /** Keys the phone keeps. */
         val PHONE_KEYS = setOf(
             KeyEvent.KEYCODE_BACK, KeyEvent.KEYCODE_HOME, KeyEvent.KEYCODE_APP_SWITCH, KeyEvent.KEYCODE_POWER,

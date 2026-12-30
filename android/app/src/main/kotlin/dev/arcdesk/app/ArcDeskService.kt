@@ -87,6 +87,9 @@ import java.io.FileDescriptor
 import java.io.PrintWriter
 import kotlin.concurrent.thread
 
+/** A screen's width range and step, the panel's (index R§17). */
+private val WIDTH = dev.arcdesk.core.Panel.SCREEN.first { it.key == "width" }
+
 /**
  * Keeps the glasses drawing while the phone UI is closed (execution plan 5.1, R§16). It finds the
  * glasses' display, shows a [GlassesPresentation] on it, and follows displays coming and going.
@@ -426,6 +429,31 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
         } catch (e: Exception) {
             lastError = "save config: ${e.javaClass.simpleName}: ${e.message}"
         }
+    }
+
+    /** The screen a resizing pinch began on, and its width then. */
+    private var pinchFrom: Pair<Int, Double>? = null
+    @Volatile var pinches = 0L; private set
+
+    /**
+     * A pinch on the trackpad (execution plan 9.6): the screen with input focus, else the one in
+     * view, takes [factor] times the width it had when the pinch began, within the panel's range.
+     * Applied live and saved as the panel's changes are; [done] when the fingers lift.
+     */
+    fun resizeInView(factor: Double, done: Boolean) {
+        val c = config
+        val from = pinchFrom ?: run {
+            val i = input?.focused?.takeIf { it in c.screens.indices }
+                ?: (drawing as? ScreensDrawer)?.lastView?.let { v -> dev.arcdesk.core.GazeFocus().update(v, c.screens) }?.takeIf { it in c.screens.indices }
+                ?: c.screens.indexOfFirst { it.enabled }.takeIf { it >= 0 }
+                ?: return
+            (i to c.screens[i].width).also { pinchFrom = it; pinches++ }
+        }
+        if (done) pinchFrom = null
+        val (i, w0) = from
+        val sc = c.screens.getOrNull(i) ?: return
+        val w = WIDTH.snap(w0 * factor)
+        if (w != sc.width) applyConfig(c.copy(screens = c.screens.toMutableList().also { it[i] = sc.copy(width = w) }))
     }
 
     /** Recenters the scene where the head points, and undoes the pan: straight ahead is the centre again. */
@@ -1048,7 +1076,7 @@ class ArcDeskService : Service(), ProbeRunner.Pausable {
             input?.takeIf { it.hasTargets }?.let { r ->
                 appendLine(
                     "input focus=${r.focused} focusName=${r.focusedName.replace(' ', '_')} locked=${r.locked} keys=${r.keys}" +
-                        " texts=${r.texts} moves=${r.moves} handoffs=${r.handoffs} focusChanges=${r.focusChanges}",
+                        " texts=${r.texts} moves=${r.moves} handoffs=${r.handoffs} focusChanges=${r.focusChanges} pinches=$pinches",
                 )
             }
             appendLine("frames=${s.frames} fps=${"%.1f".format(s.fps)} maxIntervalMs=${"%.1f".format(s.maxIntervalMs)} surface=${s.width}x${s.height}")

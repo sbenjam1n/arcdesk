@@ -109,7 +109,7 @@ class InputRouter(screens: List<ScreenConfig>, private val targets: Map<Int, Inp
     }
 
     /** Presses or releases [button] (1 left, 2 middle, 3 right) where the pointer is. */
-    fun button(button: Int, down: Boolean) {
+    override fun button(button: Int, down: Boolean) {
         synchronized(lock) {
             val bit = 1 shl (button - 1)
             buttons = if (down) buttons or bit else buttons and bit.inv()
@@ -125,6 +125,24 @@ class InputRouter(screens: List<ScreenConfig>, private val targets: Map<Int, Inp
             if (notches == 0) return
             val p = pointerOn(focused) ?: return
             target()?.scroll(notches, p[0], p[1])
+        }
+    }
+
+    /** Sideways: positive scrolls left. */
+    override fun hscroll(notches: Int) {
+        synchronized(lock) {
+            if (notches == 0) return
+            val p = pointerOn(focused) ?: return
+            target()?.hscroll(notches, p[0], p[1])
+        }
+    }
+
+    /** Zooms the focused screen's content where the pointer is (Ctrl+wheel): positive zooms in. */
+    override fun zoom(steps: Int) {
+        synchronized(lock) {
+            if (steps == 0) return
+            val p = pointerOn(focused) ?: return
+            target()?.zoom(steps, p[0], p[1])
         }
     }
 

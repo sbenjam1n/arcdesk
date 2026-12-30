@@ -13,9 +13,6 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.IBinder
 import android.os.Looper
-import android.text.Editable
-import android.text.InputType
-import android.text.TextWatcher
 import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
@@ -27,8 +24,9 @@ import android.widget.ScrollView
 import android.widget.TextView
 import dev.arcdesk.app.display.AndroidDisplays
 import dev.arcdesk.app.input.Key
-import dev.arcdesk.app.input.TrackpadView
+import dev.arcdesk.app.input.TrackpadSettings
 import dev.arcdesk.app.ui.HostsView
+import dev.arcdesk.app.ui.InputTabView
 import dev.arcdesk.app.ui.PanelView
 import dev.arcdesk.app.usb.ProbeRunner
 import dev.arcdesk.core.term.Mods
@@ -56,9 +54,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var probeReport: TextView
     private lateinit var probeShare: Button
-    private lateinit var trackpad: TrackpadView
-    private lateinit var lockButton: Button
-    private lateinit var typing: EditText
+    private lateinit var inputTab: InputTabView
     private lateinit var panel: PanelView
     private lateinit var hosts: HostsView
     private val tabs = LinkedHashMap<String, View>()
@@ -96,10 +92,11 @@ class MainActivity : Activity() {
                 "hosts" -> hosts.refresh()
                 "input" -> {
                     val input = service?.input
+                    val trackpad = inputTab.trackpad
                     trackpad.label = if (trackpad.looking) getString(R.string.look_hint)
                         else getString(R.string.trackpad_hint, input?.takeIf { it.hasTargets }?.focusedName ?: "-")
                     val lock = getString(if (input?.locked == true) R.string.unlock_focus else R.string.lock_focus)
-                    if (lockButton.text != lock) lockButton.text = lock
+                    if (inputTab.lockButton.text != lock) inputTab.lockButton.text = lock
                 }
             }
             main.postDelayed(this, 500)
@@ -122,50 +119,7 @@ class MainActivity : Activity() {
             setText(R.string.stop_glasses)
             setOnClickListener { ArcDeskService.stop(this@MainActivity) }
         }
-        trackpad = TrackpadView(this, { service?.input }, { service?.pan })
-        // look mode (L7, 12.5): without head tracking, one finger on the trackpad turns the view
-        val look = Button(this).apply {
-            tag = "input.look"
-            setText(R.string.look_round)
-            setOnClickListener {
-                trackpad.looking = !trackpad.looking
-                setText(if (trackpad.looking) R.string.move_pointer else R.string.look_round)
-            }
-        }
-        lockButton = Button(this).apply {
-            setText(R.string.lock_focus)
-            setOnClickListener { service?.input?.toggleLock() }
-        }
-        val mouse = Button(this).apply {
-            setText(R.string.capture_mouse)
-            setOnClickListener { trackpad.requestFocus(); trackpad.requestPointerCapture() }
-        }
-        // the phone's keyboard: what it commits goes to the focused screen, and the field stays empty
-        typing = EditText(this).apply {
-            hint = getString(R.string.type_here)
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            addTextChangedListener(object : TextWatcher {
-                override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-                override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
-                override fun afterTextChanged(s: Editable) {
-                    if (s.isEmpty()) return
-                    service?.input?.text(s.toString())
-                    s.clear()
-                }
-            })
-        }
-        val row = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            addView(lockButton)
-            addView(look)
-            addView(mouse)
-            addView(typing, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-        }
-        val inputTab = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(row)
-            addView(trackpad, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
-        }
+        inputTab = InputTabView(this, { service })
         // the glasses USB probe (6.1): what works, what fails (F1 to F6), and a report to send
         probeReport = TextView(this).apply {
             tag = "probe.report"
@@ -350,7 +304,7 @@ class MainActivity : Activity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         // typing into one of the phone's own fields (a screen's name, a host) stays on the phone
         val f = currentFocus
-        if (f is EditText && f !== typing) return super.dispatchKeyEvent(event)
+        if (f is EditText && f !== inputTab.typing) return super.dispatchKeyEvent(event)
         val input = service?.input?.takeIf { it.hasTargets } ?: return super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_MULTIPLE && event.keyCode == KeyEvent.KEYCODE_UNKNOWN) {
             event.characters?.let { input.text(it); return true }
@@ -391,6 +345,13 @@ class MainActivity : Activity() {
             runProbe()
         }
         intent?.getIntExtra("swipe", 0)?.takeIf { it != 0 }?.let { step -> service?.input?.swipe(step) }
+        // the trackpad's settings (9.6), as JSON: what the device checks set
+        intent?.getStringExtra("trackpad")?.let { inputTab.apply(TrackpadSettings.fromJson(it)) }
+        intent?.getStringExtra("touches")?.let { inputTab.play(it) }
+        when (intent?.getStringExtra("keyboard")) {
+            "show" -> inputTab.showKeyboard()
+            "hide" -> inputTab.hideKeyboard()
+        }
         intent?.getStringExtra("uiShow")?.let { t ->
             window.decorView.findViewWithTag<View>(t)?.let { v -> v.requestRectangleOnScreen(android.graphics.Rect(0, 0, v.width, v.height), true) }
         }

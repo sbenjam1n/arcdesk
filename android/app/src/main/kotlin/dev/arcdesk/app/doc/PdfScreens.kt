@@ -415,6 +415,12 @@ class PdfTarget(private val w: Int, private val h: Int, private val control: Con
 
     override fun scroll(notches: Int, x: Int, y: Int) = control.edit { it.scrollBy(0, -notches * NOTCH) }
 
+    override fun hscroll(notches: Int, x: Int, y: Int) = control.edit { it.scrollBy(-notches * NOTCH, 0) }
+
+    /** A pinch on the trackpad: zooms about the pointer. */
+    override fun zoom(steps: Int, x: Int, y: Int) =
+        control.edit { it.zoomBy(Math.pow(WebTarget.ZOOM_STEP, steps.toDouble()), x.coerceIn(0, w - 1), y.coerceIn(0, h - 1)) }
+
     override fun key(k: Key): Boolean {
         if (k.keyCode in WebTarget.PHONE_KEYS) return false
         if (!k.down) return true
